@@ -13,9 +13,11 @@
   const med = new C.Medidor();
   let nick = '', salvo = null, ultima = '', candidata = '', vezes = 0;
   const chave = () => `cerebro:${nick.toLowerCase()}`;
-  const padrao = () => ({ dias: 30, meus: {}, hunt: null, outland: null, manual: {}, aberto: !DECK });
+  const padrao = () => ({ dias: 30, perfil: null, meus: {}, hunt: null, outland: null, manual: {}, aberto: !DECK });
   const carregar = () => {
     try { salvo = { ...padrao(), ...JSON.parse(localStorage.getItem(chave()) ?? '{}') }; } catch { salvo = padrao(); }
+    // Quem ja tinha mudado o prazo na mao continua com ele; os outros comecam no medio.
+    if (!(salvo.perfil in C.PERFIS) && salvo.perfil !== 'meu') salvo.perfil = salvo.dias !== 30 ? 'meu' : 'medio';
     // Ate a 0.6 os cinco precos iam juntos: fica so o que a pessoa mudou.
     if (salvo.precos) { for (const k of Object.keys(C.PRECOS)) if (salvo.precos[k] > 0 && salvo.precos[k] !== C.PRECOS[k]) salvo.meus[k] = salvo.precos[k]; delete salvo.precos; }
   };
@@ -24,7 +26,7 @@
   // O resumo que a ponte.js tira da extensao /hunt: a conta (mesmo no ULTRA) e a previsao para o pokemon em campo.
   let ponte = null;
   window.addEventListener('message', (e) => {
-    if (e.source === window && e.data?.tipo === 'cerebro:ponte') ponte = { ...e.data, em: Date.now() };
+    if (e.source === window && e.data?.tipo === 'cerebro:ponte') { ponte = { ...e.data, em: Date.now() }; if (e.data.bestiarioTodo) DECK?.bestiario?.(e.data.bestiarioTodo); }
   });
   const viva = () => (ponte && Date.now() - ponte.em < 150000 ? ponte : null);
 
@@ -62,7 +64,7 @@
       // Os ids dos degraus no jogo sao 101, 102...; fora dessa faixa, sao os antigos e vale o degrau do nivel.
       const nOut = est.tier > 100 ? est.tier - 100 : C.degrauDoNivel(est.nivel)?.n ?? 1;
       return {
-        nick: est.nick, nivel: est.nivel, xp: est.xp, gemas: est.gemas, evento: est.evento,
+        nick: est.nick, nivel: est.nivel, xp: est.xp, gemas: est.gemas, evento: est.evento ?? (ultra() ? null : lerEvento()),
         lugar: { tipo, nome: aqui?.nome ?? est.slug ?? '', n: tipo === 'outland' ? nOut : undefined },
         sessao: lerSessao(est.nick.toLowerCase()), auto: est.auto, lives: est.lives, liquido: true,
       };
@@ -143,7 +145,7 @@
       ['XP/h na melhor hunt', () => vivo('xpHuntH'), (v) => { salvo.manual.xpHuntH = v && v / evAgora().mult; }],
       ['XP/h na Outland', () => vivo('xpOutH'), (v) => { salvo.manual.xpOutH = v && v / evAgora().mult; }],
       ['Abates/h na Outland', () => salvo.manual.abatesOutH, (v) => { salvo.manual.abatesOutH = v; }],
-      ['Prazo (dias)', () => salvo.dias, (v) => { salvo.dias = Math.min(365, v ?? 30); }],
+      ['Prazo (dias)', () => C.PERFIS[salvo.perfil]?.dias ?? salvo.dias, (v) => prazo(v)],
       ...[['token', 'Boss Token'], ['chave', 'Frag. Chave'], ['shiny', 'Frag. Shiny Stone'], ['bike', 'Frag. Bicicleta'], ['osso', 'Osso']]
         .map(([k, nome]) => [`${nome} (Gemas)`, () => salvo.meus[k], (v) => { if (v) salvo.meus[k] = v; else delete salvo.meus[k]; }]),
     ];
@@ -165,6 +167,7 @@
     q('.seta').textContent = salvo.aberto ? '▾' : '▸';
   };
 
+  const prazo = (v) => { salvo.dias = Math.min(365, v ?? 30); salvo.perfil = v ? 'meu' : 'medio'; };
   const evAgora = () => {
     const v = salvo?.evento;
     return v && v.fim > Date.now() ? { mult: v.mult, farm: v.farm, horas: (v.fim - Date.now()) / 3600000 } : C.SEM_EVENTO;
@@ -203,6 +206,8 @@
   }
 
   const instrucao = (e, d, v = {}) => {
+    if (d.acao === 'UPAR' && d.motivo === 'evento') return `Aproveite o XP ×${n(v.ev.mult, 2)}: ${e.lugar.tipo === 'hunt' && !v.trocar ? 'fique na' : 'vá para a'} hunt ${v.nomeHunt || 'de XP'} até o evento acabar. Dá para chegar perto do nível ${n(d.nivelEvento)}.`;
+    if (d.acao === 'UPAR' && (d.motivo === 'novato' || d.motivo === 'ao2')) return `${e.lugar.tipo === 'hunt' && !v.trocar ? 'Fique na' : 'Vá para a'} hunt ${v.nomeHunt || 'de XP'} ${d.motivo === 'novato' ? `até o nível ${n(d.alvo.nivel)}. Antes do ${n(salvo.nivelOut ?? C.NIVEL_OUT)}, a Outland não compensa: o time ainda mata devagar lá.` : `até o seu inicial liberar o Ao2: faltam ${n(d.faltaAbates)} abates dele. Por enquanto, ele mata devagar na Outland.`}`;
     if (d.acao === 'UPAR') return `Vá para ${v.nomeHunt ? `a hunt ${v.nomeHunt}` : 'a melhor hunt de XP'} até o nível ${n(d.alvo.nivel)} (Outland ${d.alvo.n}, ×${n(d.alvo.mult, 2)}).`;
     if (d.acao === 'DROPAR') return `${e.lugar.tipo === 'outland' && e.lugar.n === d.atual.n ? 'Fique na' : 'Vá para a'} Outland ${d.atual.n} (×${n(d.atual.mult, 2)})${v.nomeOut ? `, em ${v.nomeOut}` : ''}.${v.iguais?.length ? ` ${v.iguais.join(' e ')} ${v.iguais.length > 1 ? 'rendem' : 'rende'} quase igual.` : ''}`;
     return `${viva()?.tem ? '' : 'Ligue a extensão /hunt para eu prever pelo seu pokémon. '}Falta medir ${d.falta.join(' e ')}: deixe a conta ${MIN_MEDIDA} min lá, ou digite o número do Hunt Analyser em Ajustes.`;
@@ -224,7 +229,8 @@
     const linhas = [['Nível', n(e.nivel)]];
     if (v.ev.horas > 0) linhas.push([`Evento XP ×${n(v.ev.mult, 2)}`, `acaba em ${tempo(v.ev.horas)}`]);
     if (d.prox) linhas.push([`Para o nível ${n(d.prox.nivel)} (×${n(d.prox.mult, 2)})`, d.horasProx == null ? `${curto(d.faltaXp)} XP` : tempo(d.horasProx)]);
-    if (d.acao === 'UPAR' && d.horasAlvo) linhas.push(['Até o alvo, upando', tempo(d.horasAlvo)], [`Drops a mais em ${n(d.dias)} dias`, `+${n(d.ganho * 100)}%`]);
+    if (d.acao === 'UPAR' && d.horasAlvo) linhas.push(['Até o alvo, upando', tempo(d.horasAlvo)]);
+    if (d.acao === 'UPAR' && d.ganho > 0) linhas.push([`Drops a mais em ${n(d.dias)} dias`, `+${n(d.ganho * 100)}%`]);
     if (d.gemasDia) linhas.push(['Dropando hoje (estimado)', `${n(d.gemasDia, 1)} Gemas/dia`], ['', `US$ ${n(d.gemasDia * C.USD_GEMA, 2)}/dia`]);
     linhas.push(['XP/h na hunt', v.xpHuntH ? curto(v.xpHuntH) : '–'], ['Abates/h na Outland', v.abatesOutH ? n(v.abatesOutH) : '–'],
       ['Gemas para sacar', e.gemas >= 1000 ? 'já dá' : `faltam ${n(1000 - e.gemas)}`]);
@@ -264,7 +270,7 @@
       hunt: h, nomeHunt: h?.melhor?.nome ?? '', slugHunt: h?.melhor?.slug ?? '',
       trocar: !!h?.melhor && aqui && !aqui.outland && h.melhor.slug !== aqui.slug, nomeOut: !m.abatesOutH && p?.outland?.nome || '', iguais: !m.abatesOutH && p?.outland?.iguais || [],
       pokemon: p?.pokemon ?? '', previsto: !!(h && p?.outland), minutos: r.minutos,
-      real: pronto && aqui && !aqui.outland ? r.xpH : null, prevAqui: aqui?.xpH ?? 0,
+      real: pronto && aqui && !aqui.outland ? r.xpH : null, prevAqui: aqui?.xpH ?? 0, abatesAqui: pronto && r.abatesH > 0 ? r.abatesH : aqui?.abatesH ?? 0,
     };
   }
 
@@ -289,21 +295,23 @@
     medir(e);
     const v = numeros(e);
     const ev = evAgora();
-    const d = C.decidir({ nivel: e.nivel, xp: e.xp, ...v, dias: salvo.dias, precos: precos().precos, evento: ev, fazendo: e.lugar.tipo });
-    v.xpHuntH *= ev.mult; v.ev = ev;
+    v.ev = ev;
+    const d = C.planejar({ perfil: salvo.perfil, nivel: e.nivel, xp: e.xp, ...v, dias: salvo.dias, meta: salvo.meta ?? C.META, nivelOut: salvo.nivelOut ?? C.NIVEL_OUT, inicial: viva()?.previa?.inicial ?? null, precos: precos().precos, evento: ev, fazendo: e.lugar.tipo });
+    v.xpHuntH *= ev.mult;
     mostrar(e, d, v);
     DECK?.resumo({
-      nick: e.nick, nivel: e.nivel, gemas: e.gemas, lugar: e.lugar.nome, tipo: e.lugar.tipo, ultra: ultra(), auto: !!e.auto,
+      nick: e.nick, nivel: e.nivel, xp: e.xp, gemas: e.gemas, lugar: e.lugar.nome, tipo: e.lugar.tipo, ultra: ultra(), auto: !!e.auto,
       acao: d.acao, ordem: instrucao(e, d, v), alerta: q('p.al').hidden ? '' : q('p.al').textContent,
+      perfil: salvo.perfil, motivo: d.motivo ?? null, inicial: viva()?.previa?.inicial ?? null, horasEvento: d.horasEvento ?? null, nivel30: d.nivel30 ?? null, diasPlano: d.dias ?? null,
       alvoNivel: d.alvo?.nivel ?? null, horas: d.acao === 'UPAR' ? d.horasAlvo ?? d.horasProx ?? null : null,
       ganho: d.ganho ?? null, outland: d.atual?.n ?? null, mult: d.atual?.mult ?? null, gemasDia: d.gemasDia ?? null,
       xpPrevisto: v.hunt?.melhor?.xpReal ?? null, xpReal: v.real, minutos: Math.min(MIN_MEDIDA, v.minutos ?? 0),
       evento: v.ev.horas > 0 ? { mult: v.ev.mult, horas: v.ev.horas } : null, temHunt: !!viva()?.tem,
-      pokemon: v.pokemon ?? '', shinyTotal: viva()?.shinyTotal ?? null, noite: document.documentElement.classList.contains('night-mode'), tipos: (viva()?.previa?.tipos ?? []).slice(0, 2), huntTipos: e.lugar.tipo === 'fora' ? [] : viva()?.previa?.aqui?.tipos ?? [], xpOutH: v.xpOutH ? v.xpOutH * v.ev.mult : null, abatesOutH: v.abatesOutH || null, prevAqui: v.prevAqui || null,
+      pokemon: v.pokemon ?? '', shinyTotal: viva()?.shinyTotal ?? null, noite: document.documentElement.classList.contains('night-mode'), tipos: (viva()?.previa?.tipos ?? []).slice(0, 2), huntTipos: e.lugar.tipo === 'fora' ? [] : viva()?.previa?.aqui?.tipos ?? [], xpOutH: v.xpOutH ? v.xpOutH * v.ev.mult : null, abatesOutH: v.abatesOutH || null, prevAqui: v.prevAqui || null, abatesAqui: v.abatesAqui || null, bestiario: viva()?.bestiario ?? null,
       hunts: (v.hunt?.lista ?? []).slice(0, 6).map((h) => ({ nome: h.nome, xp: h.xpReal, testada: h.testada, aqui: h.slug === v.hunt.aqui?.slug })),
       prox: d.prox ? { n: d.prox.n, nivel: d.prox.nivel, mult: d.prox.mult, horas: d.horasProx } : null,
       progresso: d.alvo && d.acao === 'UPAR' ? Math.max(0, Math.min(1, (e.xp - C.xpTotal(d.atual?.nivel ?? 1)) / Math.max(1, C.xpTotal(d.alvo.nivel) - C.xpTotal(d.atual?.nivel ?? 1)))) : null,
-      ajustes: { dias: salvo.dias, ...precos(), meus: { ...salvo.meus }, manual: { xpHuntH: vivo('xpHuntH'), xpOutH: vivo('xpOutH'), abatesOutH: salvo.manual.abatesOutH ?? null } },
+      ajustes: { meta: salvo.meta ?? C.META, nivelOut: salvo.nivelOut ?? C.NIVEL_OUT, dias: C.PERFIS[salvo.perfil]?.dias ?? salvo.dias, ...precos(), meus: { ...salvo.meus }, manual: { xpHuntH: vivo('xpHuntH'), xpOutH: vivo('xpOutH'), abatesOutH: salvo.manual.abatesOutH ?? null } },
       lives: e.lives ?? null,
     });
     avisar(e, d, v);
@@ -311,9 +319,11 @@
   // Ajustes digitados na barra lateral do deck.
   if (DECK) DECK.receber = (k, v) => {
     if (!salvo) return;
+    if (k === 'perfil') { if (!Object.hasOwn(C.PERFIS, v)) return; salvo.perfil = v; gravar(); campos(); return ciclo(); }
     const num = v == null ? null : Number(v);
     if (num != null && !(num > 0)) return;
-    if (k === 'dias') salvo.dias = Math.min(365, num ?? 30);
+    if (k === 'meta' || k === 'nivelOut') { if (num) salvo[k] = Math.min(100000, Math.max(150, Math.round(num))); else delete salvo[k]; }
+    else if (k === 'dias') prazo(num);
     else if (Object.hasOwn(C.PRECOS, k)) { if (num) salvo.meus[k] = num; else delete salvo.meus[k]; }
     else if (k === 'abatesOutH') salvo.manual.abatesOutH = num ?? undefined;
     else if (k === 'xpHuntH' || k === 'xpOutH') salvo.manual[k] = num ? num / evAgora().mult : undefined;
@@ -326,9 +336,14 @@
     if (!nick || !DECK) return;
     const nk = nick.toLowerCase(), s = lerJson(PRE + nk), caps = lerJson(`capturas-hist:${nk}`);
     for (const x of achados.passo(nk, s ? { vistos: Number(s.shiniesVistos) || 0 } : null, Array.isArray(caps) ? caps : [], viva()?.dex ?? null, Date.now())) DECK.shiny({ ...x, nick, lugar: salvo?.foto?.lugar?.nome ?? '' });
+    for (const f of viva()?.fichas ?? []) { const k = `${nk}|${f.em}`; if (fichasDitas.has(k)) continue; fichasDitas.add(k); DECK.shiny({ ...f, tipo: 'ficha' }); }
     const m = A.lerMercado(document, precos().precos), txt = JSON.stringify(m);
     if (txt !== '{}' && (txt !== mercadoDito || Date.now() - mercadoEm > 60000)) { mercadoDito = txt; mercadoEm = Date.now(); DECK.mercado(m); }
+    const fe = globalThis.CerebroMercado?.ler(document), ft = fe ? JSON.stringify(fe) : '';
+    if (ft && (ft !== feiraDita || Date.now() - feiraEm > 60000)) { feiraDita = ft; feiraEm = Date.now(); DECK.feira(fe); }
   }
+  const fichasDitas = new Set();
+  let feiraDita = '', feiraEm = 0;
   let mercadoDito = '', mercadoEm = 0;
   ciclo(); espiar();
   let olho = setInterval(espiar, 1000);

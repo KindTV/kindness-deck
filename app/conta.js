@@ -4,7 +4,7 @@ if (window.top === window && ipcRenderer.sendSync) {
   const h = ipcRenderer.sendSync('conta:scripts');
   for (const s of h.js) webFrame.executeJavaScript('try {\n' + s.codigo + '\n} catch (e) { console.error("/hunt", ' + JSON.stringify(s.nome) + ', e); }').catch(() => {});
   for (const c of h.css) { try { webFrame.insertCSS(c); } catch {} }
-  globalThis.__cerebroDeck = { resumo: (r) => ipcRenderer.send('conta:resumo', JSON.parse(JSON.stringify(r))), aviso: (a) => ipcRenderer.send('conta:aviso', a), shiny: (x) => ipcRenderer.send('conta:shiny', x), mercado: (x) => ipcRenderer.send('conta:mercado', x), precos: h.mercado ?? {} };
+  globalThis.__cerebroDeck = { resumo: (r) => ipcRenderer.send('conta:resumo', JSON.parse(JSON.stringify(r))), aviso: (a) => ipcRenderer.send('conta:aviso', a), shiny: (x) => ipcRenderer.send('conta:shiny', x), mercado: (x) => ipcRenderer.send('conta:mercado', x), feira: (x) => ipcRenderer.send('conta:feira', x), bestiario: (x) => ipcRenderer.send('conta:bestiario', x), precos: h.mercado ?? {}, reabrir: !!h.reabrir, novata: h.indicar ? (x) => ipcRenderer.send('conta:novata', x) : null };
   ipcRenderer.on('conta:mercado', (_e, x) => { globalThis.__cerebroDeck.precos = x ?? {}; });
   ipcRenderer.on('conta:ajuste', (_e, k, v) => globalThis.__cerebroDeck.receber?.(k, v));
   let eco = !!h.eco;
@@ -12,7 +12,7 @@ if (window.top === window && ipcRenderer.sendSync) {
   const iniciar = () => {
     if (!location.pathname.startsWith('/app')) return;
     const module = undefined; // o Cerebro usa isto para saber que nao esta no Node
-    webFrame.executeJavaScript("// Roda na pagina do jogo e so LE: pede a extensao \"/hunt for PokeIdle\", se estiver ligada, a previsao de cada hunt\n// para o pokemon em campo, e entrega um resumo ao painel. Nao manda nada ao jogo.\n(() => {\n  if (window.top !== window || window.__cerebroPonte) return;\n  Object.defineProperty(window, '__cerebroPonte', { value: true });\n  let calmo = false; // no modo economia do deck: refaz a previsao a cada 10 min e le a cada 15 s\n  let previa = null, erro = null, feitoEm = 0, deQuem = '', ocupado = false;\n  const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);\n\n  /** O XP/h do treinador numa linha; sem ele, o do pokemon (no jogo os dois rendem o mesmo por abate). */\n  function xpDe(l) {\n    const k = Object.keys(l).find((x) => /^xp(do)?_?tr(einador|ainer)?_?(h|porhora)$/i.test(x));\n    return num(k ? l[k] : 0) || num(l.xpPokemonH);\n  }\n  // Contra quais tipos cada tipo de ataque e forte (x2), fraco (x0,5) ou nulo.\n  const F = { NORMAL: '', FIRE: 'GRASS ICE BUG STEEL', WATER: 'FIRE GROUND ROCK', GRASS: 'WATER GROUND ROCK', ELECTRIC: 'WATER FLYING', ICE: 'GRASS GROUND FLYING DRAGON', FIGHTING: 'NORMAL ICE ROCK DARK STEEL', POISON: 'GRASS FAIRY', GROUND: 'FIRE ELECTRIC POISON ROCK STEEL', FLYING: 'GRASS FIGHTING BUG', PSYCHIC: 'FIGHTING POISON', BUG: 'GRASS PSYCHIC DARK', ROCK: 'FIRE ICE FLYING BUG', GHOST: 'PSYCHIC GHOST', DRAGON: 'DRAGON', DARK: 'PSYCHIC GHOST', STEEL: 'ICE ROCK FAIRY', FAIRY: 'FIGHTING DRAGON DARK' };\n  const f = { NORMAL: 'ROCK STEEL', FIRE: 'FIRE WATER ROCK DRAGON', WATER: 'WATER GRASS DRAGON', GRASS: 'FIRE GRASS POISON FLYING BUG DRAGON STEEL', ELECTRIC: 'ELECTRIC GRASS DRAGON', ICE: 'FIRE WATER ICE STEEL', FIGHTING: 'POISON FLYING PSYCHIC BUG FAIRY', POISON: 'POISON GROUND ROCK GHOST', GROUND: 'GRASS BUG', FLYING: 'ELECTRIC ROCK STEEL', PSYCHIC: 'PSYCHIC STEEL', BUG: 'FIRE FIGHTING POISON FLYING GHOST STEEL FAIRY', ROCK: 'FIGHTING GROUND STEEL', GHOST: 'DARK', DRAGON: 'STEEL', DARK: 'FIGHTING DARK FAIRY', STEEL: 'FIRE WATER ELECTRIC STEEL', FAIRY: 'FIRE POISON STEEL' };\n  const N = { NORMAL: 'GHOST', ELECTRIC: 'GROUND', FIGHTING: 'GHOST', POISON: 'STEEL', GROUND: 'FLYING', PSYCHIC: 'DARK', GHOST: 'NORMAL', DRAGON: 'FAIRY' };\n  const tem = (t, k, d) => (t[k] ?? '').split(' ').includes(d);\n  const efeito = (a, ds) => ds.reduce((m, d) => m * (tem(N, a, d) ? 0 : tem(F, a, d) ? 2 : tem(f, a, d) ? 0.5 : 1), 1);\n  const tiposDe = (x) => [x?.type1, x?.type2].filter(Boolean).map((t) => String(t).toUpperCase()).filter((t) => t in F);\n\n  /** Quanto o tipo ajuda numa hunt: o melhor golpe do seu pokemon dividido pelo pior golpe do selvagem. */\n  function tipoAjuda(l, meus, especies) {\n    const es = (l.hunt?.especies ?? []).map((e) => ({ t: tiposDe(especies?.get?.(Number(e.pokeId))), p: num(e.pontos) || 1 })).filter((e) => e.t.length);\n    if (!meus.length || !es.length) return { nota: 1, perigo: 1 };\n    const total = es.reduce((s, e) => s + e.p, 0);\n    const bato = es.reduce((s, e) => s + e.p * Math.max(...meus.map((t) => efeito(t, e.t))), 0) / total;\n    const perigo = es.reduce((s, e) => s + e.p * Math.max(...e.t.map((t) => efeito(t, meus))), 0) / total;\n    return { nota: bato / Math.max(0.25, perigo), perigo };\n  }\n\n  /** Das Outlands que rendem quase igual (ate 5% da melhor), a de tipo mais favoravel vem primeiro. */\n  function escolherOutland(ls, meus, especies) {\n    const topo = Math.max(0, ...ls.map((l) => num(l.kph)));\n    return ls.filter((l) => num(l.kph) > 0 && num(l.kph) >= topo * 0.95).map((l) => ({ l, ...tipoAjuda(l, meus, especies) }))\n      .sort((a, b) => b.nota - a.nota || num(b.l.kph) - num(a.l.kph));\n  }\n  // Shinies vistos por especie, da Pokedex da propria conta. O nome sai do catalogo que a /hunt ja carregou.\n  let catalogo = null;\n  function dex(eu) {\n    if (!eu?.pokedex || typeof eu.pokedex !== 'object') return null;\n    return Object.entries(eu.pokedex).filter(([, d]) => num(d?.sv) > 0 || num(d?.sc) > 0).map(([id, d]) => ({ id, sv: num(d.sv), sc: num(d.sc), nome: String(catalogo?.get?.(Number(id))?.name ?? catalogo?.get?.(Number(id))?.nome ?? '') }));\n  }\n  /** Total de shinies vistos e capturados na conta toda, somando a Pokedex. */\n  const totalShiny = (eu) => (eu?.pokedex && typeof eu.pokedex === 'object' ? Object.values(eu.pokedex).reduce((t, d) => ({ v: t.v + num(d?.sv), c: t.c + num(d?.sc) }), { v: 0, c: 0 }) : null);\n  /** Os tipos do que se esta cacando, do mais comum na hunt para o menos. */\n  function tiposDaHunt(l, especies) {\n    const soma = {};\n    for (const e of l?.hunt?.especies ?? []) tiposDe(especies?.get?.(Number(e.pokeId))).forEach((t, i) => { soma[t] = (soma[t] ?? 0) + (num(e.pontos) || 1) * (i ? 0.5 : 1); });\n    const v = Object.entries(soma).sort((a, b) => b[1] - a[1]);\n    return v.filter(([, p]) => p >= v[0][1] * 0.4).slice(0, 2).map(([t]) => t);\n  }\n  const area = (l) => l.hunt?.area ?? l.area ?? '';\n\n  /** Os canais oficiais no ar e ate quando vale cada bonus, como o painel do proprio jogo mostra. */\n  function site(x, campo) {\n    if (!x) return null;\n    const bonus = {};\n    for (const k of ['xp', 'captura', 'shiny']) bonus[k] = num(x.bonus?.[k]);\n    return { vinculado: !!x.vinculado, pct: num(x.pct), bonus,\n      canais: (Array.isArray(x.oficiais) ? x.oficiais : []).filter((o) => o?.aoVivo && o?.ativo && o[campo]).slice(0, 30)\n        .map((o) => ({ canal: String(o[campo]), nome: String(o.nome ?? o[campo]), gente: num(o.espectadores) })) };\n  }\n\n  function estado(eu) {\n    if (!eu?.nick) return null;\n    const ev = eu.evento;\n    return {\n      nick: String(eu.nick), nivel: num(eu.level), xp: num(eu.xp), gemas: num(eu.orbs), slug: eu.huntSlug ?? null,\n      tier: num(eu.outlandTier), fora: !!(eu.noCentro || eu.safari?.dentro || eu.torre || eu.boss?.arena || eu.mistico || eu.casa?.dentro),\n      auto: !!eu.huntAuto?.on,\n      lives: { twitch: site(eu.twitch, 'login'), kick: site(eu.kick, 'slug') },\n      evento: ev && num(ev.terminaEm) > Date.now()\n        ? { mult: 1 + num(ev.xpTreinadorPct) / 100, farm: 1 + num(ev.farmPct) / 100, fim: num(ev.terminaEm) } : null,\n    };\n  }\n\n  async function prever(P, eu, pk) {\n    const jogo = await P.carregarJogo();\n    const ctx = P.calculo.contexto(jogo, pk);\n    catalogo = ctx?.especies ?? catalogo;\n    const r = P.engine.analisar(pk, ctx, { ...P.calculo.opcoes(), ordem: 'xp', soLiberadas: true });\n    const todas = (r?.linhas ?? []).filter((l) => l?.slug);\n    const boas = todas.filter((l) => l.liberada !== false && !l.inviavel);\n    const curta = (l) => l && { slug: l.slug, nome: String(l.nome ?? l.slug), xpH: xpDe(l), abatesH: num(l.kph) };\n    const eu1 = ctx?.especies?.get?.(Number(pk?.speciesId)), meus = tiposDe(pk?.type1 ? pk : eu1);\n    const outs = escolherOutland(boas.filter((l) => area(l) === 'outland'), meus, ctx?.especies);\n    const aqui = todas.find((l) => l.slug === eu.huntSlug);\n    return {\n      pokemon: String(pk?.nome ?? ''), tipos: meus,\n      hunts: boas.filter((l) => area(l) !== 'outland').sort((a, b) => xpDe(b) - xpDe(a)).slice(0, 12).map(curta),\n      outland: outs[0] ? { ...curta(outs[0].l), iguais: outs.slice(1, 3).filter((o) => o.perigo < 2).map((o) => String(o.l.nome ?? o.l.slug)) } : null,\n      aqui: aqui ? { ...curta(aqui), outland: area(aqui) === 'outland', tipos: tiposDaHunt(aqui, ctx?.especies) } : null,\n    };\n  }\n\n  async function ciclo() {\n    const P = window.__pokeidleHunt;\n    let eu = null, pk = null;\n    try { if (P?.calculo?.pronto?.()) { eu = P.calculo.eu(); pk = P.calculo.pkAtivo(); } } catch { }\n    if (eu && pk && !ocupado) {\n      const chave = [eu.nick, pk.id, eu.huntSlug, eu.evento?.terminaEm].join('|');\n      if (chave !== deQuem || Date.now() - feitoEm > (calmo ? 600000 : 120000)) {\n        ocupado = true;\n        try { previa = await prever(P, eu, pk); erro = null; } catch (e) { previa = null; erro = String(e?.message ?? e).slice(0, 120); }\n        deQuem = chave; feitoEm = Date.now(); ocupado = false;\n      }\n    }\n    let est = null;\n    let sv = null, tot = null;\n    try { est = estado(eu); sv = dex(eu); tot = totalShiny(eu); } catch { }\n    window.postMessage({ tipo: 'cerebro:ponte', tem: !!P, estado: est, previa: est ? previa : null, erro, dex: sv, shinyTotal: tot }, location.origin);\n  }\n  let relogio = 0;\n  const marcar = (ms) => { clearInterval(relogio); relogio = setInterval(ciclo, ms); };\n  window.addEventListener('message', (e) => {\n    if (e.source !== window || e.data?.tipo !== 'cerebro:calmo' || calmo === !!e.data.on) return;\n    calmo = !!e.data.on;\n    marcar(calmo ? 15000 : 5000);\n  });\n  marcar(5000);\n  setTimeout(ciclo, 1500);\n})();\n").catch(() => {});
+    webFrame.executeJavaScript("// Roda na pagina do jogo e so LE: pede a extensao \"/hunt for PokeIdle\", se estiver ligada, a previsao de cada hunt\n// para o pokemon em campo, e entrega um resumo ao painel. Nao manda nada ao jogo.\n(() => {\n  if (window.top !== window || window.__cerebroPonte) return;\n  Object.defineProperty(window, '__cerebroPonte', { value: true });\n  let calmo = false; // no modo economia do deck: refaz a previsao a cada 10 min e le a cada 15 s\n  let previa = null, erro = null, feitoEm = 0, deQuem = '', ocupado = false;\n  const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);\n\n  /** O XP/h do treinador numa linha; sem ele, o do pokemon (no jogo os dois rendem o mesmo por abate). */\n  function xpDe(l) {\n    const k = Object.keys(l).find((x) => /^xp(do)?_?tr(einador|ainer)?_?(h|porhora)$/i.test(x));\n    return num(k ? l[k] : 0) || num(l.xpPokemonH);\n  }\n  // Contra quais tipos cada tipo de ataque e forte (x2), fraco (x0,5) ou nulo.\n  const F = { NORMAL: '', FIRE: 'GRASS ICE BUG STEEL', WATER: 'FIRE GROUND ROCK', GRASS: 'WATER GROUND ROCK', ELECTRIC: 'WATER FLYING', ICE: 'GRASS GROUND FLYING DRAGON', FIGHTING: 'NORMAL ICE ROCK DARK STEEL', POISON: 'GRASS FAIRY', GROUND: 'FIRE ELECTRIC POISON ROCK STEEL', FLYING: 'GRASS FIGHTING BUG', PSYCHIC: 'FIGHTING POISON', BUG: 'GRASS PSYCHIC DARK', ROCK: 'FIRE ICE FLYING BUG', GHOST: 'PSYCHIC GHOST', DRAGON: 'DRAGON', DARK: 'PSYCHIC GHOST', STEEL: 'ICE ROCK FAIRY', FAIRY: 'FIGHTING DRAGON DARK' };\n  const f = { NORMAL: 'ROCK STEEL', FIRE: 'FIRE WATER ROCK DRAGON', WATER: 'WATER GRASS DRAGON', GRASS: 'FIRE GRASS POISON FLYING BUG DRAGON STEEL', ELECTRIC: 'ELECTRIC GRASS DRAGON', ICE: 'FIRE WATER ICE STEEL', FIGHTING: 'POISON FLYING PSYCHIC BUG FAIRY', POISON: 'POISON GROUND ROCK GHOST', GROUND: 'GRASS BUG', FLYING: 'ELECTRIC ROCK STEEL', PSYCHIC: 'PSYCHIC STEEL', BUG: 'FIRE FIGHTING POISON FLYING GHOST STEEL FAIRY', ROCK: 'FIGHTING GROUND STEEL', GHOST: 'DARK', DRAGON: 'STEEL', DARK: 'FIGHTING DARK FAIRY', STEEL: 'FIRE WATER ELECTRIC STEEL', FAIRY: 'FIRE POISON STEEL' };\n  const N = { NORMAL: 'GHOST', ELECTRIC: 'GROUND', FIGHTING: 'GHOST', POISON: 'STEEL', GROUND: 'FLYING', PSYCHIC: 'DARK', GHOST: 'NORMAL', DRAGON: 'FAIRY' };\n  const tem = (t, k, d) => (t[k] ?? '').split(' ').includes(d);\n  const efeito = (a, ds) => ds.reduce((m, d) => m * (tem(N, a, d) ? 0 : tem(F, a, d) ? 2 : tem(f, a, d) ? 0.5 : 1), 1);\n  const tiposDe = (x) => [x?.type1, x?.type2].filter(Boolean).map((t) => String(t).toUpperCase()).filter((t) => t in F);\n\n  /** Quanto o tipo ajuda numa hunt: o melhor golpe do seu pokemon dividido pelo pior golpe do selvagem. */\n  function tipoAjuda(l, meus, especies) {\n    const es = (l.hunt?.especies ?? []).map((e) => ({ t: tiposDe(especies?.get?.(Number(e.pokeId))), p: num(e.pontos) || 1 })).filter((e) => e.t.length);\n    if (!meus.length || !es.length) return { nota: 1, perigo: 1 };\n    const total = es.reduce((s, e) => s + e.p, 0);\n    const bato = es.reduce((s, e) => s + e.p * Math.max(...meus.map((t) => efeito(t, e.t))), 0) / total;\n    const perigo = es.reduce((s, e) => s + e.p * Math.max(...e.t.map((t) => efeito(t, meus))), 0) / total;\n    return { nota: bato / Math.max(0.25, perigo), perigo };\n  }\n\n  /** Das Outlands que rendem quase igual (ate 5% da melhor), a de tipo mais favoravel vem primeiro. */\n  function escolherOutland(ls, meus, especies) {\n    const topo = Math.max(0, ...ls.map((l) => num(l.kph)));\n    return ls.filter((l) => num(l.kph) > 0 && num(l.kph) >= topo * 0.95).map((l) => ({ l, ...tipoAjuda(l, meus, especies) }))\n      .sort((a, b) => b.nota - a.nota || num(b.l.kph) - num(a.l.kph));\n  }\n  // Shinies vistos por especie, da Pokedex da propria conta. O nome sai do catalogo que a /hunt ja carregou.\n  let catalogo = null;\n  function dex(eu) {\n    if (!eu?.pokedex || typeof eu.pokedex !== 'object') return null;\n    return Object.entries(eu.pokedex).filter(([, d]) => num(d?.sv) > 0 || num(d?.sc) > 0).map(([id, d]) => ({ id, sv: num(d.sv), sc: num(d.sc), tipos: tiposDe(catalogo?.get?.(Number(id))), nome: String(catalogo?.get?.(Number(id))?.name ?? catalogo?.get?.(Number(id))?.nome ?? '') }));\n  }\n  /** Total de shinies vistos e capturados na conta toda, somando a Pokedex. */\n  const totalShiny = (eu) => (eu?.pokedex && typeof eu.pokedex === 'object' ? Object.values(eu.pokedex).reduce((t, d) => ({ v: t.v + num(d?.sv), c: t.c + num(d?.sc), k: t.k + num(d?.c) }), { v: 0, c: 0, k: 0 }) : null);\n  // A nota de uma captura, pela regua do proprio jogo (os modulos publicos que a pagina ja usa).\n  // O Bestiario: a lista de especies e os degraus saem do modulo do jogo; os abates, da Pokedex da conta.\n  let hunts = null, best = null, listaBest = null, deHunts = null, buscandoBest = false;\n  const abatesDe = (eu, e) => num(eu.pokedex?.[e.chave]?.k) + (e.pokeId !== e.chave ? num(eu.pokedex?.[e.pokeId]?.k) : 0);\n  const nomeDe = (id) => String(catalogo?.get?.(Number(id))?.name ?? catalogo?.get?.(Number(id))?.nome ?? '');\n  async function prepararBestiario() {\n    if (best === null && !buscandoBest && hunts) { buscandoBest = true; try { best = await import('/shared/bestiario.mjs'); } catch { best = false; } buscandoBest = false; }\n    if (best && hunts && deHunts !== hunts) { deHunts = hunts; try { const l = [...(hunts.values?.() ?? hunts)]; listaBest = best.especiesDoBestiario(l, (id) => catalogo?.get?.(Number(id))); } catch { listaBest = null; } }\n  }\n  /** As especies da hunt de agora, com os abates; `parte` e quanto do que aparece la e dela. */\n  function bestiarioAqui(eu) {\n    if (!listaBest?.length || !eu?.huntSlug) return null;\n    const h = [...(hunts.values?.() ?? hunts)].find((x) => x?.slug === eu.huntSlug), es = h?.especies ?? [], total = es.reduce((s, e) => s + (num(e.pontos) || 1), 0) || 1;\n    return { fora: h?.area === 'outland', especies: es.map((x) => { const e = listaBest.find((y) => y.pokeId === Number(x.pokeId)); return e && { id: e.pokeId, nome: nomeDe(e.pokeId), k: abatesDe(eu, e), tipos: e.tipos, parte: (num(x.pontos) || 1) / total }; }).filter(Boolean).sort((a, b) => b.parte - a.parte).slice(0, 6) };\n  }\n  let bestEm = 0;\n  /** A lista inteira e grande: vai a cada 30 s. */\n  function bestiarioTodo(eu) {\n    if (!listaBest?.length || !eu?.pokedex || Date.now() - bestEm < 30000) return null;\n    bestEm = Date.now();\n    return { nick: String(eu.nick), degraus: (best.BESTIARIO_DEGRAUS ?? []).map((d) => ({ abates: d.abates, bp: d.bp })), lista: listaBest.map((e) => ({ id: e.pokeId, nome: nomeDe(e.pokeId), k: abatesDe(eu, e), tipos: e.tipos, nivel: num(e.nivel) })) };\n  }\n  let regua = null, preparando = false;\n  async function prepararRegua() {\n    if (regua !== null || preparando || !catalogo?.size) return;\n    preparando = true;\n    try {\n      const [N, L] = await Promise.all([import('/shared/nota-pokemon.mjs'), import('/shared/linhagem-nota.mjs')]);\n      const m = new Map([...catalogo].map(([k, v]) => [Number(k), { ...v }])); // copia: nada muda no que o jogo usa\n      if (![...m.values()].some((e) => e.notaAncestrais)) L.anotarLinhagemDaNota([...m.values()], (id) => m.get(Number(id)));\n      regua = { N, m, nomes: new Map([...m.values()].map((e) => [e.name, e])) };\n    } catch { regua = false; }\n    preparando = false;\n  }\n  /** Nota, faixa, potencia, qualidade e tipos dos shinies do historico de capturas. */\n  function fichas(nick) {\n    if (!regua) return [];\n    let caps = []; try { caps = JSON.parse(localStorage.getItem(`capturas-hist:${String(nick).toLowerCase()}`) ?? '[]'); } catch { }\n    return (Array.isArray(caps) ? caps : []).filter((c) => c?.shiny && num(c.em) > 0).slice(0, 40).map((c) => {\n      const e = regua.m.get(Number(c.speciesId)) ?? regua.nomes.get(c.nome);\n      let nota = null; try { if (e && num(e.baseHp) > 0 && c.ivs) nota = regua.N.notaDePokemon(c, e); } catch { }\n      return { em: num(c.em), nome: String(c.nome ?? ''), nota, faixa: nota == null ? '' : String(regua.N.faixaDaNota(nota)), pot: num(c.potencia), q: num(c.quality), pk: num(e?.pokeId ?? c.speciesId), look: num(c.lookShiny), tipos: tiposDe(e) };\n    });\n  }\n  /** Os tipos do que se esta cacando, do mais comum na hunt para o menos. */\n  function tiposDaHunt(l, especies) {\n    const soma = {};\n    for (const e of l?.hunt?.especies ?? []) tiposDe(especies?.get?.(Number(e.pokeId))).forEach((t, i) => { soma[t] = (soma[t] ?? 0) + (num(e.pontos) || 1) * (i ? 0.5 : 1); });\n    const v = Object.entries(soma).sort((a, b) => b[1] - a[1]);\n    return v.filter(([, p]) => p >= v[0][1] * 0.4).slice(0, 2).map(([t]) => t);\n  }\n  const area = (l) => l.hunt?.area ?? l.area ?? '';\n\n  /** Os canais oficiais no ar e ate quando vale cada bonus, como o painel do proprio jogo mostra. */\n  function site(x, campo) {\n    if (!x) return null;\n    const bonus = {};\n    for (const k of ['xp', 'captura', 'shiny']) bonus[k] = num(x.bonus?.[k]);\n    return { vinculado: !!x.vinculado, pct: num(x.pct), bonus,\n      canais: (Array.isArray(x.oficiais) ? x.oficiais : []).filter((o) => o?.aoVivo && o?.ativo && o[campo]).slice(0, 30)\n        .map((o) => ({ canal: String(o[campo]), nome: String(o.nome ?? o[campo]), gente: num(o.espectadores) })),\n      fora: (Array.isArray(x.oficiais) ? x.oficiais : []).filter((o) => o && !(o.aoVivo && o.ativo) && o[campo]).slice(0, 60).map((o) => ({ canal: String(o[campo]), nome: String(o.nome ?? o[campo]) })) };\n  }\n\n  function estado(eu) {\n    if (!eu?.nick) return null;\n    const ev = eu.evento;\n    return {\n      nick: String(eu.nick), nivel: num(eu.level), xp: num(eu.xp), gemas: num(eu.orbs), slug: eu.huntSlug ?? null,\n      tier: num(eu.outlandTier), fora: !!(eu.noCentro || eu.safari?.dentro || eu.torre || eu.boss?.arena || eu.mistico || eu.casa?.dentro),\n      auto: !!eu.huntAuto?.on,\n      lives: { twitch: site(eu.twitch, 'login'), kick: site(eu.kick, 'slug') },\n      evento: ev && num(ev.terminaEm) > Date.now()\n        ? { mult: 1 + num(ev.xpTreinadorPct) / 100, farm: 1 + num(ev.farmPct) / 100, fim: num(ev.terminaEm) } : null,\n    };\n  }\n\n  async function prever(P, eu, pk) {\n    const jogo = await P.carregarJogo();\n    const ctx = P.calculo.contexto(jogo, pk);\n    catalogo = ctx?.especies ?? catalogo; hunts = ctx?.huntsDoJogo ?? ctx?.hunts ?? hunts;\n    const r = P.engine.analisar(pk, ctx, { ...P.calculo.opcoes(), ordem: 'xp', soLiberadas: true });\n    const todas = (r?.linhas ?? []).filter((l) => l?.slug);\n    const boas = todas.filter((l) => l.liberada !== false && !l.inviavel);\n    const curta = (l) => l && { slug: l.slug, nome: String(l.nome ?? l.slug), xpH: xpDe(l), abatesH: num(l.kph) };\n    const eu1 = ctx?.especies?.get?.(Number(pk?.speciesId)), meus = tiposDe(pk?.type1 ? pk : eu1);\n    const outs = escolherOutland(boas.filter((l) => area(l) === 'outland'), meus, ctx?.especies);\n    const aqui = todas.find((l) => l.slug === eu.huntSlug);\n    return {\n      pokemon: String(pk?.nome ?? ''), tipos: meus,\n      // O inicial libera o Ao2 (cada golpe acerta 2) com 150 mil abates dele. Com AoE, de TM, ja mata em area.\n      inicial: pk?.starter && pk.abatesInicial != null ? { abates: num(pk.abatesInicial), aoe: !!(pk.tmAoe ?? pk.tm_aoe) } : null,\n      hunts: boas.filter((l) => area(l) !== 'outland').sort((a, b) => xpDe(b) - xpDe(a)).slice(0, 12).map(curta),\n      outland: outs[0] ? { ...curta(outs[0].l), iguais: outs.slice(1, 3).filter((o) => o.perigo < 2).map((o) => String(o.l.nome ?? o.l.slug)) } : null,\n      aqui: aqui ? { ...curta(aqui), outland: area(aqui) === 'outland', tipos: tiposDaHunt(aqui, ctx?.especies) } : null,\n    };\n  }\n\n  async function ciclo() {\n    const P = window.__pokeidleHunt;\n    let eu = null, pk = null;\n    try { if (P?.calculo?.pronto?.()) { eu = P.calculo.eu(); pk = P.calculo.pkAtivo(); } } catch { }\n    if (eu && pk && !ocupado) {\n      const chave = [eu.nick, pk.id, eu.huntSlug, eu.evento?.terminaEm].join('|');\n      if (chave !== deQuem || Date.now() - feitoEm > (calmo ? 600000 : 120000)) {\n        ocupado = true;\n        try { previa = await prever(P, eu, pk); erro = null; } catch (e) { previa = null; erro = String(e?.message ?? e).slice(0, 120); }\n        deQuem = chave; feitoEm = Date.now(); ocupado = false;\n      }\n    }\n    let est = null;\n    let sv = null, tot = null, fs = [];\n    prepararRegua(); prepararBestiario();\n    let bAqui = null, bTodo = null; try { if (eu) { bAqui = bestiarioAqui(eu); bTodo = bestiarioTodo(eu); } } catch { }\n    try { if (eu?.nick) fs = fichas(eu.nick); } catch { }\n    try { est = estado(eu); sv = dex(eu); tot = totalShiny(eu); } catch { }\n    window.postMessage({ tipo: 'cerebro:ponte', tem: !!P, estado: est, previa: est ? previa : null, erro, dex: sv, shinyTotal: tot, fichas: fs, bestiario: bAqui, bestiarioTodo: bTodo }, location.origin);\n  }\n  let relogio = 0;\n  const marcar = (ms) => { clearInterval(relogio); relogio = setInterval(ciclo, ms); };\n  window.addEventListener('message', (e) => {\n    if (e.source !== window || e.data?.tipo !== 'cerebro:calmo' || calmo === !!e.data.on) return;\n    calmo = !!e.data.on;\n    marcar(calmo ? 15000 : 5000);\n  });\n  marcar(5000);\n  setTimeout(ciclo, 1500);\n})();\n").catch(() => {});
 // O calculo, sem tela: escada das Outlands, curva de XP e a decisao UPAR x DROPAR.
 (function (raiz) {
   // Escada publicada pelo jogo (shared/outland-tiers.mjs), lida em 31/12/2026: [nivel do treinador, multiplicador].
@@ -114,6 +114,49 @@ if (window.top === window && ipcRenderer.sendSync) {
     return { ...r, acao: 'DROPAR', alvo: atual, horasAlvo: 0, ganho };
   }
 
+  // O que a pessoa quer da conta. So o prazo nao basta: refeito todo dia, um prazo fixo nunca chega ao fim e pode
+  // mandar dropar para sempre, com o nivel quase parado.
+  const PERFIS = { curto: { dias: 7 }, medio: { dias: 30 }, longo: { dias: 180 } };
+  const EVENTO_BOM = 1.5;
+  const META = 5000; // nivel em que o plano longo comeca a dropar; cada conta pode mudar o seu
+
+  const NIVEL_OUT = 1000; // antes dele o time costuma matar devagar na Outland; cada conta pode mudar o seu
+  const ABATES_AO2 = 150000; // shared/habilidades-inicial.mjs
+
+  /**
+   * A conta ainda mata devagar na Outland? O calculo de Gemas nao ve isso: ele compara os multiplicadores como se o
+   * ritmo de abates nunca fosse melhorar. 'novato': nivel baixo. 'ao2': quem caca e o inicial, ainda sem o Ao2.
+   */
+  const aindaLento = (nivel, nivelOut, inicial) => (nivel < nivelOut ? 'novato' : inicial && !inicial.aoe && inicial.abates < ABATES_AO2 ? 'ao2' : null);
+
+  /**
+   * A decisao pelo perfil. Com evento de XP na tela, todos mandam upar: na Outland o treinador quase nao sobe.
+   * Sem ele: curto, o que paga em 7 dias; medio, em 30; `meu`, no prazo digitado; longo, crescer ate o
+   * nivel `meta` e so entao dropar (antes dele, so quando o evento e de farm).
+   */
+  function planejar({ perfil = 'medio', dias = 30, meta = META, nivelOut = NIVEL_OUT, inicial = null, ...x }) {
+    const d = decidir({ ...x, dias: PERFIS[perfil]?.dias ?? dias }), ev = x.evento ?? SEM_EVENTO;
+    const vivo = ev.horas > (x.fazendo === 'hunt' ? 0 : 0.5), nivelEm = (h, xpH) => nivelDoXp(x.xp + h * xpH);
+    const lento = aindaLento(x.nivel, nivelOut, inicial), ate = perfil === 'longo' ? Math.max(meta, nivelOut) : nivelOut;
+    const ateNivel = (nv) => ({ acao: 'UPAR', alvo: { ...(degrauDoNivel(nv) ?? ESCADA[0]), nivel: nv }, horasAlvo: x.xpHuntH > 0 ? horasPara(xpTotal(nv) - x.xp, x.xpHuntH, 0, ev) : null });
+    const falta = lento === 'ao2' ? { faltaAbates: ABATES_AO2 - inicial.abates } : {};
+    if (d.acao === 'MEDIR' && lento) return x.xpHuntH > 0 ? { ...d, ...(lento === 'novato' ? ateNivel(ate) : { acao: 'UPAR', alvo: d.prox ?? d.atual, horasAlvo: d.horasProx }), ...falta, motivo: lento, perfil } : { ...d, falta: ['a melhor hunt de XP'], perfil };
+    if (!d.atual) return lento === 'novato' ? { ...d, ...ateNivel(ate), motivo: lento, perfil } : { ...d, perfil };
+    if (d.acao === 'MEDIR') return { ...d, perfil };
+    const r = { ...d, perfil, nivel30: {
+      hunt: nivelEm(720 + Math.min(720, ev.horas) * (ev.mult - 1), x.xpHuntH), outland: nivelEm(720 + Math.min(720, ev.horas) * (ev.mult - 1), x.xpOutH) } };
+    if (!d.prox) return r;
+    // No longo, o alvo e sempre a meta, e nao o proximo degrau.
+    const chegou = x.nivel >= meta, aMeta = perfil === 'longo' && !chegou && ateNivel(meta);
+    const subir = (motivo) => (aMeta ? { ...r, ...aMeta, motivo } : d.acao === 'UPAR' ? { ...r, motivo } : { ...r, acao: 'UPAR', alvo: d.prox, horasAlvo: d.horasProx, motivo });
+    if (vivo && ev.mult >= EVENTO_BOM && ev.mult >= ev.farm) return { ...subir('evento'), horasEvento: ev.horas, nivelEvento: nivelEm(ev.horas * ev.mult, x.xpHuntH) };
+    if (lento === 'novato') return { ...r, ...ateNivel(ate), motivo: lento };
+    if (lento) return { ...subir(lento), ...falta };
+    if (perfil === 'longo' && chegou) return { ...r, acao: 'DROPAR', alvo: d.atual, horasAlvo: 0, motivo: 'meta' };
+    if (perfil === 'longo') return vivo && ev.farm >= EVENTO_BOM && ev.mult < EVENTO_BOM ? { ...r, acao: 'DROPAR', alvo: d.atual, horasAlvo: 0, motivo: 'farm', horasEvento: ev.horas } : subir('crescer');
+    return r;
+  }
+
   /** Le a faixa de evento: "EVENTO! +250% XP · +40% farm" e "⏱ 29:20:04" (ou "mm:ss"). */
   function lerEvento(texto, tempo) {
     const p = String(tempo ?? '').match(/\d+/g)?.map(Number) ?? [];
@@ -178,10 +221,29 @@ if (window.top === window && ipcRenderer.sendSync) {
     return { lista, aqui, melhor: aqui && ganho <= margem ? aqui : lista[0], ganho };
   }
 
-  const api = { escolherHunt, ESCADA, CHANCE, PRECOS, COMISSAO, USD_GEMA, xpTotal, degrauDoNivel, gemasPorAbate, gemasDropando, horasPara, lerEvento, nivelDoXp, SEM_EVENTO, decidir, lugar, Medidor };
+  const api = { escolherHunt, ESCADA, CHANCE, PRECOS, COMISSAO, USD_GEMA, xpTotal, degrauDoNivel, gemasPorAbate, gemasDropando, horasPara, lerEvento, nivelDoXp, SEM_EVENTO, PERFIS, META, NIVEL_OUT, ABATES_AO2, planejar, decidir, lugar, Medidor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else raiz.CerebroCore = api;
 })(globalThis);
+
+// Conta nova com a indicacao do canal. So age quando a pessoa esta criando a conta: abriu a aba "Criar conta" do jogo, ou esta
+// escolhendo o nick depois de entrar pelo Google ou Discord. Login de conta que ja existe nunca passa por aqui.
+// O painel do deck avisa. Indicacao de outra pessoa, se ja houver, fica como esta.
+(function () {
+  const D = globalThis.__cerebroDeck; if (!D || !(D.novata || D.reabrir)) return;
+  const ve = (s) => { const x = document.querySelector(s); return !!x && x.getClientRects().length > 0; };
+  const tem = () => { try { return localStorage.getItem('pokeidle_ref'); } catch { return 'sem acesso'; } };
+  let pedi = false;
+  const novata = (onde) => { if (!D.novata || pedi || tem()) return; pedi = true; D.novata(onde); };
+  document.addEventListener('click', (e) => { if (e.isTrusted && e.target?.closest?.('.login-aba[data-aba="criar"]')) novata('criar'); }, true);
+  let voltas = 0;
+  const t = setInterval(() => {
+    // Depois de abrir pelo link, a pagina volta na aba "Entrar": devolve a pessoa para a que ela tinha escolhido.
+    if (D.reabrir && ve('#login-abas')) { const b = document.querySelector('.login-aba[data-aba="criar"]'); D.reabrir = false; if (b && !b.classList.contains('on')) b.click(); }
+    if (ve('#nick-novo')) novata('nick');
+    if (++voltas > 2400) clearInterval(t);
+  }, 500);
+})();
 
 // Duas leituras, sem mandar nada ao jogo: os shinies da conta e os precos que o Mercado mostra na tela.
 (function (raiz) {
@@ -197,14 +259,14 @@ if (window.top === window && ipcRenderer.sendSync) {
     passo(nick, s, caps, dex, agora) {
       const novos = [], pegos = (caps ?? []).filter((c) => c?.shiny && Number(c.em) > 0);
       if (nick !== this.nick) { Object.assign(this, { nick, vistos: s?.vistos ?? null, desde: agora, ja: new Set(pegos.map((c) => `${c.id}|${c.em}`)), dex: null, ultimo: 0 }); }
-      const visto = (nome) => {
+      const visto = (nome, mais) => {
         // As pistas chegam com segundos de diferenca: dentro de 45 s e o mesmo shiny.
-        if (agora - this.ultimo < 45000) { if (nome && !this.comNome) { this.comNome = true; novos.push({ tipo: 'nome', nome }); } return; }
-        this.ultimo = agora; this.comNome = !!nome; novos.push({ tipo: 'apareceu', nome });
+        if (agora - this.ultimo < 45000) { if (nome && !this.comNome) { this.comNome = true; novos.push({ tipo: 'nome', nome, ...mais }); } return; }
+        this.ultimo = agora; this.comNome = !!nome; novos.push({ tipo: 'apareceu', nome, ...mais });
       };
       if (dex) {
         const m = new Map(dex.map((d) => [d.id, d]));
-        if (this.dex) for (const [id, d] of m) if (d.sv > (this.dex.get(id)?.sv ?? 0)) visto(d.nome);
+        if (this.dex) for (const [id, d] of m) if (d.sv > (this.dex.get(id)?.sv ?? 0)) visto(d.nome, d.tipos ? { tipos: d.tipos, pk: Number(id) || 0 } : {});
         this.dex = m;
       }
       if (s) { if (this.vistos != null && s.vistos > this.vistos) visto(''); this.vistos = s.vistos; }
@@ -266,6 +328,107 @@ if (window.top === window && ipcRenderer.sendSync) {
   if (typeof module !== 'undefined' && module?.exports) module.exports = api; else raiz.CerebroAchados = api;
 })(globalThis);
 
+// Revenda: le a vitrine de itens que a pessoa abriu no Mercado e faz as contas da taxa. Nao pede nada ao jogo,
+// nao compra e nao anuncia. Regras de pokeidle.io/terms, secao 13, e da Pokepedia, "Mercado da Comunidade".
+(function (raiz) {
+  const H = 3600000, TAXA = 0.15, DIARIA = 100000;
+  const FAIXAS = [[500, 0.13], [5000, 0.10], [Infinity, 0.075]]; // pokemon em Gemas: cada pedaco paga a sua faixa
+  const num = (t) => { const m = /\d[\d.,\u00a0\u202f ]*/.exec(String(t ?? '')); if (!m) return null; const s = m[0].replace(/[\s\u00a0\u202f]/g, '').replace(/[.,]$/, ''), d = /[.,](\d{1,2})$/.exec(s); const v = d ? Number(`${s.slice(0, -d[0].length).replace(/[.,]/g, '')}.${d[1]}`) : Number(s.replace(/[.,]/g, '')); return Number.isFinite(v) ? v : null; };
+  /** Pedra de evolucao comprada fica presa a conta: nao serve para revenda. Fragmento de pedra nao e pedra. */
+  const presa = (nome, cat = '') => /^(pedra de evolu|evolution stone|piedra de evolu)/i.test(cat) || (/\b(stone|pedra|piedra)\b/i.test(nome) && !/frag/i.test(nome));
+  const taxaDe = (total, moeda, tipo = 'item') => {
+    const t = Math.floor(total); if (!(t > 0)) return 0;
+    if (moeda === 'gold' || tipo !== 'pokemon') return Math.min(t, Math.ceil(t * TAXA - 1e-9));
+    let piso = 0, s = 0; for (const [ate, p] of FAIXAS) { const teto = Math.min(t, ate); if (teto <= piso) break; s += (teto - piso) * p; piso = teto; }
+    return Math.min(t, Math.ceil(s - 1e-9));
+  };
+  const liquido = (total, moeda, tipo) => Math.max(0, Math.floor(total) - taxaDe(total, moeda, tipo));
+
+  /** A tabela de itens (menor preco nas duas moedas) e, se houver um item aberto, a media vendida e a fila de anuncios. */
+  function ler(doc) {
+    if (!doc.querySelector('.cmi-tabela')) return null;
+    const itens = {}; let aberto = null;
+    for (const b of doc.querySelectorAll('.cmi-linha[data-item]')) {
+      const [gold, orb] = [...b.querySelectorAll('.cmi-precos .cmi-de')].map((x) => num(x.querySelector('.cm-preco')?.getAttribute('title') ?? x.querySelector('.cm-preco')?.textContent));
+      const conta = b.querySelector('.cmi-nome i')?.textContent?.match(/\d[\d.,]*/g) ?? [];
+      itens[b.dataset.item] = { nome: b.querySelector('.cmi-nome b')?.textContent?.trim() ?? '', gold: gold ?? null, orb: orb ?? null, un: num(conta[1]) ?? 0 };
+    }
+    const p = doc.querySelector('.cmi-painel'), id = p?.dataset.itemAberto || doc.querySelector('.cmi-linha.on')?.dataset.item, moeda = p?.querySelector('.cmp-switch')?.dataset.moeda;
+    if (p && id && (moeda === 'gold' || moeda === 'orb')) {
+      const m = p.querySelector('.cmp-media'), mv = m?.querySelector('.cm-preco'), ofertas = [...p.querySelectorAll('.cmv-linha:not(.cmv-cx)')].slice(0, 60).map((l) => ({ p: num(l.querySelector('.cm-preco')?.getAttribute('title') ?? l.querySelector('.cm-preco')?.textContent), q: num(l.querySelector('.cmv-qtd')?.textContent), meu: l.classList.contains('meu') })).filter((o) => o.p > 0 && o.q > 0);
+      let un = null; if (m) { const c = m.cloneNode(true); c.querySelectorAll('.cm-preco').forEach((e) => e.remove()); const ns = (c.textContent.match(/\d[\d.,]*/g) ?? []).map(num); un = mv ? ns.at(-1) ?? null : 0; }
+      if (ofertas.length || mv) aberto = { id, moeda, cat: p.querySelector('.cmp-tit i')?.textContent?.trim() ?? '', media: num(mv?.getAttribute('title') ?? mv?.textContent), un, ofertas };
+    }
+    return { itens, aberto };
+  }
+
+  const chave = (id, m) => `${id}|${m}`, fresco = (em, agora, h = 24) => agora - em < h * H;
+  /** Por quanto da para contar em vender: o menor anuncio, ou a media vendida se ela for menor. */
+  const vende = (menor, ab) => (menor > 0 ? (ab?.media > 0 ? Math.min(menor, ab.media) : menor) : 0);
+  /**
+   * Trocar de moeda usando um item no meio. Em Coins -> Gemas, `taxa` e quantos Coins custa cada Gema que sobra;
+   * em Gemas -> Coins, quantos Coins sobram para cada Gema gasta. A conta usa um lote de 20, porque a taxa arredonda para cima.
+   */
+  function trocas(f, agora) {
+    const ida = [], volta = [];
+    for (const [id, x] of Object.entries(f.itens ?? {})) {
+      if (!(x.gold > 0 && x.orb > 0) || !fresco(x.em, agora)) continue;
+      const g = f.abertos?.[chave(id, 'gold')], o = f.abertos?.[chave(id, 'orb')]; if (presa(x.nome, g?.cat ?? o?.cat)) continue;
+      const gem = liquido(vende(x.orb, o) * 20, 'orb') / 20, coin = liquido(vende(x.gold, g) * 20, 'gold') / 20, mais = { id, nome: x.nome, em: x.em };
+      if (gem > 0) ida.push({ ...mais, taxa: x.gold / gem, compra: x.gold, venda: vende(x.orb, o), dia: o?.un != null ? o.un / 7 : null });
+      if (coin > 0) volta.push({ ...mais, taxa: coin / x.orb, compra: x.orb, venda: vende(x.gold, g), dia: g?.un != null ? g.un / 7 : null });
+    }
+    ida.sort((a, b) => a.taxa - b.taxa); volta.sort((a, b) => b.taxa - a.taxa);
+    const a = ida[0], b = volta.find((v) => v.id !== a?.id);
+    return { ida, volta, volteio: a && b ? { ida: a, volta: b, ganho: b.taxa / a.taxa - 1 } : null };
+  }
+  /** Comprar os anuncios baratos de um item e anunciar logo abaixo do proximo. Nao passa do que o item vende num dia. */
+  function degrau(ab) {
+    const os = (ab?.ofertas ?? []).filter((o) => !o.meu).sort((a, b) => a.p - b.p); if (os.length < 2) return null;
+    const teto = ab.un != null ? Math.max(1, Math.round(ab.un / 7)) : 50; let q = 0, custo = 0, melhor = null;
+    for (let i = 0; i < os.length - 1; i++) {
+      const cabe = Math.min(os[i].q, teto - q); if (cabe <= 0) break;
+      q += cabe; custo += cabe * os[i].p; if (os[i + 1].p <= os[i].p) continue;
+      const preco = Math.min(os[i + 1].p - 1, ab.media > 0 ? Math.floor(ab.media) : Infinity); if (!(preco > 0)) continue;
+      const sobra = liquido(preco * q, ab.moeda) - custo, r = { q, custo, preco, sobra, ganho: sobra / custo };
+      if (!melhor || r.sobra > melhor.sobra) melhor = r;
+      if (cabe < os[i].q) break;
+    }
+    return melhor;
+  }
+  function degraus(f, agora) {
+    return Object.entries(f.abertos ?? {}).filter(([, a]) => fresco(a.em, agora)).map(([k, a]) => { const id = k.split('|')[0], x = f.itens?.[id]; return { id, moeda: a.moeda, nome: x?.nome ?? '', em: a.em, dia: a.un != null ? a.un / 7 : null, presa: presa(x?.nome ?? '', a.cat), ...(degrau(a) ?? { sobra: null }) }; }).sort((a, b) => (b.ganho ?? -9) - (a.ganho ?? -9));
+  }
+  /** Quanto sobra numa revenda, e o menor preco que empata. `dias`: diaria de pokemon, em Coins. */
+  function conta({ compra, venda, moeda, tipo, dias = 1 }) {
+    const diaria = tipo === 'pokemon' ? DIARIA * Math.max(1, Math.round(dias)) : 0, custo = compra + (moeda === 'gold' ? diaria : 0);
+    let empate = null;
+    if (custo > 0) { let a = Math.floor(custo), b = Math.ceil(custo * 1.5) + 10; while (a < b) { const m = Math.floor((a + b) / 2); if (liquido(m, moeda, tipo) >= custo) b = m; else a = m + 1; } empate = a; }
+    const recebe = venda > 0 ? liquido(venda, moeda, tipo) : null;
+    return { custo, diaria, empate, recebe, taxa: venda > 0 ? taxaDe(venda, moeda, tipo) : null, sobra: recebe == null || !(custo > 0) ? null : recebe - custo, ganho: recebe == null || !(custo > 0) ? null : recebe / custo - 1 };
+  }
+
+  const ok = (v) => (Number(v) > 0 && Number(v) < 1e15 ? Number(v) : null);
+  const umItem = (x) => ({ nome: String(x?.nome ?? '').slice(0, 50), gold: ok(x?.gold), orb: ok(x?.orb), un: ok(x?.un) ?? 0, em: Number(x?.em) || 0 });
+  const umAberto = (a) => ({ moeda: a?.moeda === 'orb' ? 'orb' : 'gold', cat: String(a?.cat ?? '').slice(0, 40), media: ok(a?.media), un: a?.un === 0 ? 0 : ok(a?.un), ofertas: (Array.isArray(a?.ofertas) ? a.ofertas : []).slice(0, 60).map((o) => ({ p: ok(o?.p), q: ok(o?.q), meu: !!o?.meu })).filter((o) => o.p && o.q), em: Number(a?.em) || 0 });
+  const poda = (o, n) => Object.fromEntries(Object.entries(o).sort((a, b) => b[1].em - a[1].em).slice(0, n));
+  function sanear(f) {
+    const itens = {}, abertos = {};
+    for (const [k, x] of Object.entries(f?.itens ?? {})) if (/^\d{1,9}$/.test(k) && Number(x?.em) > 0) itens[k] = umItem(x);
+    for (const [k, x] of Object.entries(f?.abertos ?? {})) if (/^\d{1,9}\|(gold|orb)$/.test(k) && Number(x?.em) > 0) abertos[k] = umAberto(x);
+    return { itens: poda(itens, 200), abertos: poda(abertos, 80) };
+  }
+  /** Junta uma leitura. O Mercado e um so: vale para as quatro contas. */
+  function somar(f, lido, agora) {
+    const r = { itens: { ...f?.itens }, abertos: { ...f?.abertos } };
+    for (const [k, x] of Object.entries(lido?.itens ?? {})) r.itens[k] = { ...x, em: agora };
+    const a = lido?.aberto; if (a) r.abertos[chave(a.id, a.moeda)] = { ...a, em: agora };
+    return sanear(r);
+  }
+  const api = { num, presa, taxaDe, liquido, ler, trocas, degrau, degraus, conta, sanear, somar, DIARIA };
+  if (typeof module !== 'undefined' && module?.exports) module.exports = api; else raiz.CerebroMercado = api;
+})(globalThis);
+
 // O painel na pagina do jogo. So LE: a tela (#tr-level, #hud-hunt...) e a sessao que o proprio jogo salva no
 // navegador. Nao clica, nao manda comando e nao mexe na conexao: os Termos so aceitam consulta vinda de fora.
 (() => {
@@ -281,9 +444,11 @@ if (window.top === window && ipcRenderer.sendSync) {
   const med = new C.Medidor();
   let nick = '', salvo = null, ultima = '', candidata = '', vezes = 0;
   const chave = () => `cerebro:${nick.toLowerCase()}`;
-  const padrao = () => ({ dias: 30, meus: {}, hunt: null, outland: null, manual: {}, aberto: !DECK });
+  const padrao = () => ({ dias: 30, perfil: null, meus: {}, hunt: null, outland: null, manual: {}, aberto: !DECK });
   const carregar = () => {
     try { salvo = { ...padrao(), ...JSON.parse(localStorage.getItem(chave()) ?? '{}') }; } catch { salvo = padrao(); }
+    // Quem ja tinha mudado o prazo na mao continua com ele; os outros comecam no medio.
+    if (!(salvo.perfil in C.PERFIS) && salvo.perfil !== 'meu') salvo.perfil = salvo.dias !== 30 ? 'meu' : 'medio';
     // Ate a 0.6 os cinco precos iam juntos: fica so o que a pessoa mudou.
     if (salvo.precos) { for (const k of Object.keys(C.PRECOS)) if (salvo.precos[k] > 0 && salvo.precos[k] !== C.PRECOS[k]) salvo.meus[k] = salvo.precos[k]; delete salvo.precos; }
   };
@@ -292,7 +457,7 @@ if (window.top === window && ipcRenderer.sendSync) {
   // O resumo que a ponte.js tira da extensao /hunt: a conta (mesmo no ULTRA) e a previsao para o pokemon em campo.
   let ponte = null;
   window.addEventListener('message', (e) => {
-    if (e.source === window && e.data?.tipo === 'cerebro:ponte') ponte = { ...e.data, em: Date.now() };
+    if (e.source === window && e.data?.tipo === 'cerebro:ponte') { ponte = { ...e.data, em: Date.now() }; if (e.data.bestiarioTodo) DECK?.bestiario?.(e.data.bestiarioTodo); }
   });
   const viva = () => (ponte && Date.now() - ponte.em < 150000 ? ponte : null);
 
@@ -330,7 +495,7 @@ if (window.top === window && ipcRenderer.sendSync) {
       // Os ids dos degraus no jogo sao 101, 102...; fora dessa faixa, sao os antigos e vale o degrau do nivel.
       const nOut = est.tier > 100 ? est.tier - 100 : C.degrauDoNivel(est.nivel)?.n ?? 1;
       return {
-        nick: est.nick, nivel: est.nivel, xp: est.xp, gemas: est.gemas, evento: est.evento,
+        nick: est.nick, nivel: est.nivel, xp: est.xp, gemas: est.gemas, evento: est.evento ?? (ultra() ? null : lerEvento()),
         lugar: { tipo, nome: aqui?.nome ?? est.slug ?? '', n: tipo === 'outland' ? nOut : undefined },
         sessao: lerSessao(est.nick.toLowerCase()), auto: est.auto, lives: est.lives, liquido: true,
       };
@@ -411,7 +576,7 @@ if (window.top === window && ipcRenderer.sendSync) {
       ['XP/h na melhor hunt', () => vivo('xpHuntH'), (v) => { salvo.manual.xpHuntH = v && v / evAgora().mult; }],
       ['XP/h na Outland', () => vivo('xpOutH'), (v) => { salvo.manual.xpOutH = v && v / evAgora().mult; }],
       ['Abates/h na Outland', () => salvo.manual.abatesOutH, (v) => { salvo.manual.abatesOutH = v; }],
-      ['Prazo (dias)', () => salvo.dias, (v) => { salvo.dias = Math.min(365, v ?? 30); }],
+      ['Prazo (dias)', () => C.PERFIS[salvo.perfil]?.dias ?? salvo.dias, (v) => prazo(v)],
       ...[['token', 'Boss Token'], ['chave', 'Frag. Chave'], ['shiny', 'Frag. Shiny Stone'], ['bike', 'Frag. Bicicleta'], ['osso', 'Osso']]
         .map(([k, nome]) => [`${nome} (Gemas)`, () => salvo.meus[k], (v) => { if (v) salvo.meus[k] = v; else delete salvo.meus[k]; }]),
     ];
@@ -433,6 +598,7 @@ if (window.top === window && ipcRenderer.sendSync) {
     q('.seta').textContent = salvo.aberto ? '▾' : '▸';
   };
 
+  const prazo = (v) => { salvo.dias = Math.min(365, v ?? 30); salvo.perfil = v ? 'meu' : 'medio'; };
   const evAgora = () => {
     const v = salvo?.evento;
     return v && v.fim > Date.now() ? { mult: v.mult, farm: v.farm, horas: (v.fim - Date.now()) / 3600000 } : C.SEM_EVENTO;
@@ -471,6 +637,8 @@ if (window.top === window && ipcRenderer.sendSync) {
   }
 
   const instrucao = (e, d, v = {}) => {
+    if (d.acao === 'UPAR' && d.motivo === 'evento') return `Aproveite o XP ×${n(v.ev.mult, 2)}: ${e.lugar.tipo === 'hunt' && !v.trocar ? 'fique na' : 'vá para a'} hunt ${v.nomeHunt || 'de XP'} até o evento acabar. Dá para chegar perto do nível ${n(d.nivelEvento)}.`;
+    if (d.acao === 'UPAR' && (d.motivo === 'novato' || d.motivo === 'ao2')) return `${e.lugar.tipo === 'hunt' && !v.trocar ? 'Fique na' : 'Vá para a'} hunt ${v.nomeHunt || 'de XP'} ${d.motivo === 'novato' ? `até o nível ${n(d.alvo.nivel)}. Antes do ${n(salvo.nivelOut ?? C.NIVEL_OUT)}, a Outland não compensa: o time ainda mata devagar lá.` : `até o seu inicial liberar o Ao2: faltam ${n(d.faltaAbates)} abates dele. Por enquanto, ele mata devagar na Outland.`}`;
     if (d.acao === 'UPAR') return `Vá para ${v.nomeHunt ? `a hunt ${v.nomeHunt}` : 'a melhor hunt de XP'} até o nível ${n(d.alvo.nivel)} (Outland ${d.alvo.n}, ×${n(d.alvo.mult, 2)}).`;
     if (d.acao === 'DROPAR') return `${e.lugar.tipo === 'outland' && e.lugar.n === d.atual.n ? 'Fique na' : 'Vá para a'} Outland ${d.atual.n} (×${n(d.atual.mult, 2)})${v.nomeOut ? `, em ${v.nomeOut}` : ''}.${v.iguais?.length ? ` ${v.iguais.join(' e ')} ${v.iguais.length > 1 ? 'rendem' : 'rende'} quase igual.` : ''}`;
     return `${viva()?.tem ? '' : 'Ligue a extensão /hunt para eu prever pelo seu pokémon. '}Falta medir ${d.falta.join(' e ')}: deixe a conta ${MIN_MEDIDA} min lá, ou digite o número do Hunt Analyser em Ajustes.`;
@@ -492,7 +660,8 @@ if (window.top === window && ipcRenderer.sendSync) {
     const linhas = [['Nível', n(e.nivel)]];
     if (v.ev.horas > 0) linhas.push([`Evento XP ×${n(v.ev.mult, 2)}`, `acaba em ${tempo(v.ev.horas)}`]);
     if (d.prox) linhas.push([`Para o nível ${n(d.prox.nivel)} (×${n(d.prox.mult, 2)})`, d.horasProx == null ? `${curto(d.faltaXp)} XP` : tempo(d.horasProx)]);
-    if (d.acao === 'UPAR' && d.horasAlvo) linhas.push(['Até o alvo, upando', tempo(d.horasAlvo)], [`Drops a mais em ${n(d.dias)} dias`, `+${n(d.ganho * 100)}%`]);
+    if (d.acao === 'UPAR' && d.horasAlvo) linhas.push(['Até o alvo, upando', tempo(d.horasAlvo)]);
+    if (d.acao === 'UPAR' && d.ganho > 0) linhas.push([`Drops a mais em ${n(d.dias)} dias`, `+${n(d.ganho * 100)}%`]);
     if (d.gemasDia) linhas.push(['Dropando hoje (estimado)', `${n(d.gemasDia, 1)} Gemas/dia`], ['', `US$ ${n(d.gemasDia * C.USD_GEMA, 2)}/dia`]);
     linhas.push(['XP/h na hunt', v.xpHuntH ? curto(v.xpHuntH) : '–'], ['Abates/h na Outland', v.abatesOutH ? n(v.abatesOutH) : '–'],
       ['Gemas para sacar', e.gemas >= 1000 ? 'já dá' : `faltam ${n(1000 - e.gemas)}`]);
@@ -532,7 +701,7 @@ if (window.top === window && ipcRenderer.sendSync) {
       hunt: h, nomeHunt: h?.melhor?.nome ?? '', slugHunt: h?.melhor?.slug ?? '',
       trocar: !!h?.melhor && aqui && !aqui.outland && h.melhor.slug !== aqui.slug, nomeOut: !m.abatesOutH && p?.outland?.nome || '', iguais: !m.abatesOutH && p?.outland?.iguais || [],
       pokemon: p?.pokemon ?? '', previsto: !!(h && p?.outland), minutos: r.minutos,
-      real: pronto && aqui && !aqui.outland ? r.xpH : null, prevAqui: aqui?.xpH ?? 0,
+      real: pronto && aqui && !aqui.outland ? r.xpH : null, prevAqui: aqui?.xpH ?? 0, abatesAqui: pronto && r.abatesH > 0 ? r.abatesH : aqui?.abatesH ?? 0,
     };
   }
 
@@ -557,21 +726,23 @@ if (window.top === window && ipcRenderer.sendSync) {
     medir(e);
     const v = numeros(e);
     const ev = evAgora();
-    const d = C.decidir({ nivel: e.nivel, xp: e.xp, ...v, dias: salvo.dias, precos: precos().precos, evento: ev, fazendo: e.lugar.tipo });
-    v.xpHuntH *= ev.mult; v.ev = ev;
+    v.ev = ev;
+    const d = C.planejar({ perfil: salvo.perfil, nivel: e.nivel, xp: e.xp, ...v, dias: salvo.dias, meta: salvo.meta ?? C.META, nivelOut: salvo.nivelOut ?? C.NIVEL_OUT, inicial: viva()?.previa?.inicial ?? null, precos: precos().precos, evento: ev, fazendo: e.lugar.tipo });
+    v.xpHuntH *= ev.mult;
     mostrar(e, d, v);
     DECK?.resumo({
-      nick: e.nick, nivel: e.nivel, gemas: e.gemas, lugar: e.lugar.nome, tipo: e.lugar.tipo, ultra: ultra(), auto: !!e.auto,
+      nick: e.nick, nivel: e.nivel, xp: e.xp, gemas: e.gemas, lugar: e.lugar.nome, tipo: e.lugar.tipo, ultra: ultra(), auto: !!e.auto,
       acao: d.acao, ordem: instrucao(e, d, v), alerta: q('p.al').hidden ? '' : q('p.al').textContent,
+      perfil: salvo.perfil, motivo: d.motivo ?? null, inicial: viva()?.previa?.inicial ?? null, horasEvento: d.horasEvento ?? null, nivel30: d.nivel30 ?? null, diasPlano: d.dias ?? null,
       alvoNivel: d.alvo?.nivel ?? null, horas: d.acao === 'UPAR' ? d.horasAlvo ?? d.horasProx ?? null : null,
       ganho: d.ganho ?? null, outland: d.atual?.n ?? null, mult: d.atual?.mult ?? null, gemasDia: d.gemasDia ?? null,
       xpPrevisto: v.hunt?.melhor?.xpReal ?? null, xpReal: v.real, minutos: Math.min(MIN_MEDIDA, v.minutos ?? 0),
       evento: v.ev.horas > 0 ? { mult: v.ev.mult, horas: v.ev.horas } : null, temHunt: !!viva()?.tem,
-      pokemon: v.pokemon ?? '', shinyTotal: viva()?.shinyTotal ?? null, noite: document.documentElement.classList.contains('night-mode'), tipos: (viva()?.previa?.tipos ?? []).slice(0, 2), huntTipos: e.lugar.tipo === 'fora' ? [] : viva()?.previa?.aqui?.tipos ?? [], xpOutH: v.xpOutH ? v.xpOutH * v.ev.mult : null, abatesOutH: v.abatesOutH || null, prevAqui: v.prevAqui || null,
+      pokemon: v.pokemon ?? '', shinyTotal: viva()?.shinyTotal ?? null, noite: document.documentElement.classList.contains('night-mode'), tipos: (viva()?.previa?.tipos ?? []).slice(0, 2), huntTipos: e.lugar.tipo === 'fora' ? [] : viva()?.previa?.aqui?.tipos ?? [], xpOutH: v.xpOutH ? v.xpOutH * v.ev.mult : null, abatesOutH: v.abatesOutH || null, prevAqui: v.prevAqui || null, abatesAqui: v.abatesAqui || null, bestiario: viva()?.bestiario ?? null,
       hunts: (v.hunt?.lista ?? []).slice(0, 6).map((h) => ({ nome: h.nome, xp: h.xpReal, testada: h.testada, aqui: h.slug === v.hunt.aqui?.slug })),
       prox: d.prox ? { n: d.prox.n, nivel: d.prox.nivel, mult: d.prox.mult, horas: d.horasProx } : null,
       progresso: d.alvo && d.acao === 'UPAR' ? Math.max(0, Math.min(1, (e.xp - C.xpTotal(d.atual?.nivel ?? 1)) / Math.max(1, C.xpTotal(d.alvo.nivel) - C.xpTotal(d.atual?.nivel ?? 1)))) : null,
-      ajustes: { dias: salvo.dias, ...precos(), meus: { ...salvo.meus }, manual: { xpHuntH: vivo('xpHuntH'), xpOutH: vivo('xpOutH'), abatesOutH: salvo.manual.abatesOutH ?? null } },
+      ajustes: { meta: salvo.meta ?? C.META, nivelOut: salvo.nivelOut ?? C.NIVEL_OUT, dias: C.PERFIS[salvo.perfil]?.dias ?? salvo.dias, ...precos(), meus: { ...salvo.meus }, manual: { xpHuntH: vivo('xpHuntH'), xpOutH: vivo('xpOutH'), abatesOutH: salvo.manual.abatesOutH ?? null } },
       lives: e.lives ?? null,
     });
     avisar(e, d, v);
@@ -579,9 +750,11 @@ if (window.top === window && ipcRenderer.sendSync) {
   // Ajustes digitados na barra lateral do deck.
   if (DECK) DECK.receber = (k, v) => {
     if (!salvo) return;
+    if (k === 'perfil') { if (!Object.hasOwn(C.PERFIS, v)) return; salvo.perfil = v; gravar(); campos(); return ciclo(); }
     const num = v == null ? null : Number(v);
     if (num != null && !(num > 0)) return;
-    if (k === 'dias') salvo.dias = Math.min(365, num ?? 30);
+    if (k === 'meta' || k === 'nivelOut') { if (num) salvo[k] = Math.min(100000, Math.max(150, Math.round(num))); else delete salvo[k]; }
+    else if (k === 'dias') prazo(num);
     else if (Object.hasOwn(C.PRECOS, k)) { if (num) salvo.meus[k] = num; else delete salvo.meus[k]; }
     else if (k === 'abatesOutH') salvo.manual.abatesOutH = num ?? undefined;
     else if (k === 'xpHuntH' || k === 'xpOutH') salvo.manual[k] = num ? num / evAgora().mult : undefined;
@@ -594,9 +767,14 @@ if (window.top === window && ipcRenderer.sendSync) {
     if (!nick || !DECK) return;
     const nk = nick.toLowerCase(), s = lerJson(PRE + nk), caps = lerJson(`capturas-hist:${nk}`);
     for (const x of achados.passo(nk, s ? { vistos: Number(s.shiniesVistos) || 0 } : null, Array.isArray(caps) ? caps : [], viva()?.dex ?? null, Date.now())) DECK.shiny({ ...x, nick, lugar: salvo?.foto?.lugar?.nome ?? '' });
+    for (const f of viva()?.fichas ?? []) { const k = `${nk}|${f.em}`; if (fichasDitas.has(k)) continue; fichasDitas.add(k); DECK.shiny({ ...f, tipo: 'ficha' }); }
     const m = A.lerMercado(document, precos().precos), txt = JSON.stringify(m);
     if (txt !== '{}' && (txt !== mercadoDito || Date.now() - mercadoEm > 60000)) { mercadoDito = txt; mercadoEm = Date.now(); DECK.mercado(m); }
+    const fe = globalThis.CerebroMercado?.ler(document), ft = fe ? JSON.stringify(fe) : '';
+    if (ft && (ft !== feiraDita || Date.now() - feiraEm > 60000)) { feiraDita = ft; feiraEm = Date.now(); DECK.feira(fe); }
   }
+  const fichasDitas = new Set();
+  let feiraDita = '', feiraEm = 0;
   let mercadoDito = '', mercadoEm = 0;
   ciclo(); espiar();
   let olho = setInterval(espiar, 1000);

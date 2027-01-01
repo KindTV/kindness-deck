@@ -12,14 +12,14 @@
     passo(nick, s, caps, dex, agora) {
       const novos = [], pegos = (caps ?? []).filter((c) => c?.shiny && Number(c.em) > 0);
       if (nick !== this.nick) { Object.assign(this, { nick, vistos: s?.vistos ?? null, desde: agora, ja: new Set(pegos.map((c) => `${c.id}|${c.em}`)), dex: null, ultimo: 0 }); }
-      const visto = (nome) => {
+      const visto = (nome, mais) => {
         // As pistas chegam com segundos de diferenca: dentro de 45 s e o mesmo shiny.
-        if (agora - this.ultimo < 45000) { if (nome && !this.comNome) { this.comNome = true; novos.push({ tipo: 'nome', nome }); } return; }
-        this.ultimo = agora; this.comNome = !!nome; novos.push({ tipo: 'apareceu', nome });
+        if (agora - this.ultimo < 45000) { if (nome && !this.comNome) { this.comNome = true; novos.push({ tipo: 'nome', nome, ...mais }); } return; }
+        this.ultimo = agora; this.comNome = !!nome; novos.push({ tipo: 'apareceu', nome, ...mais });
       };
       if (dex) {
         const m = new Map(dex.map((d) => [d.id, d]));
-        if (this.dex) for (const [id, d] of m) if (d.sv > (this.dex.get(id)?.sv ?? 0)) visto(d.nome);
+        if (this.dex) for (const [id, d] of m) if (d.sv > (this.dex.get(id)?.sv ?? 0)) visto(d.nome, d.tipos ? { tipos: d.tipos, pk: Number(id) || 0 } : {});
         this.dex = m;
       }
       if (s) { if (this.vistos != null && s.vistos > this.vistos) visto(''); this.vistos = s.vistos; }

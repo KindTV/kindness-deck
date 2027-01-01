@@ -1,7 +1,7 @@
 {
   "name": "kindness-deck",
   "productName": "Kindness Deck",
-  "version": "1.0.0-beta.3",
+  "version": "1.0.0-beta.12",
   "description": "Deck gratuito para PokeIdle, feito pelo KindTV",
   "main": "app/main.js",
   "author": "KindTV",
@@ -26,6 +26,9 @@
     ],
     "files": [
       "app/**",
+      "cerebro/core.js",
+      "cerebro/mercado.js",
+      "cerebro/bestiario.js",
       "ui/**",
       "build/icon.png"
     ],
@@ -40,7 +43,7 @@
     },
     "portable": {
       "artifactName": "Kindness-Deck.exe",
-      "unpackDirName": "kindness-deck-100b3"
+      "unpackDirName": "kindness-deck-100b12"
     }
   }
 }

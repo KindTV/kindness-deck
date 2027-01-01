@@ -4,18 +4,28 @@
 
 Deck gratuito para jogar PokeIdle com até 4 contas numa janela só. Feito pelo canal [KindTV](https://www.youtube.com/@KindTVbr).
 
-**[Baixar para Windows](https://github.com/KindTV/kindness-deck/releases/latest)** (Windows 10 ou 11, 64 bits). Não precisa instalar: é só abrir o arquivo.
+## [⬇ Baixar para Windows](https://github.com/KindTV/kindness-deck/releases/latest/download/Kindness-Deck.exe)
+
+Windows 10 ou 11, 64 bits. Não precisa instalar: é só abrir o arquivo. Depois disso, o próprio deck avisa quando sai versão nova. As versões anteriores estão em [Releases](https://github.com/KindTV/kindness-deck/releases).
 
 > Versão beta. Se algo der errado, abra uma [issue](https://github.com/KindTV/kindness-deck/issues) com um print.
 
 ## O que ele faz
 
-- **Liga junto com o PC:** ao ligar ou reiniciar o PC ele liga junto pra vc não perder XP (Opcional).
-- **UPAR ou DROPAR:** calcula por conta o que rende mais agora e em qual hunt.
+- **UPAR ou DROPAR:** calcula por conta o que rende mais agora e em qual hunt. Você escolhe o plano (curto, médio ou longo prazo) e, com evento de XP, o deck manda upar. Conta nova só é mandada para a Outland a partir do nível 1.000 e, se quem caça é o inicial, depois do Ao2.
 - **Alerta de shiny:** avisa na tela e no Windows, e conta quantos apareceram e quantos você pegou.
+- **Diário:** XP, níveis, Gemas e shinies de cada dia, e um resumo do que aconteceu enquanto você estava fora.
+- **Lives:** os seus pontos em cada canal da Twitch e da Kick, lidos quando você abre a live pelo deck.
+- **Bestiário:** quanto falta para o próximo bônus do pokémon que você está caçando, e o bônus que já tem em cada tipo.
+- **Mercado:** contas de revenda com a taxa já descontada, lidas da tela do Mercado que você abriu. O deck não compra nem anuncia.
+- **Cartão para postar:** uma imagem do seu shiny, com a raridade e a nota dele, ou do seu dia, para salvar ou copiar.
 - **Modo economia:** esconde os jogos e gasta menos memória enquanto as contas caçam.
 - **Trava com PIN:** tranca a tela do deck.
 - **Cenários:** o fundo e as cores mudam com o tipo do pokémon que você está caçando.
+
+![As abas Hunt, Bestiário, Lives e Diário](imagens/telas.png)
+
+*Telas com dados de exemplo.*
 
 ![Os 18 cenários, um por tipo](imagens/cenarios.png)
 
@@ -28,7 +38,7 @@ Deck gratuito para jogar PokeIdle com até 4 contas numa janela só. Feito pelo 
 - O login é feito na página do próprio jogo. O deck não lê a sua senha.
 - As sessões ficam só no seu PC, em `%APPDATA%\Cerebro Deck`. Nunca mande essa pasta para ninguém.
 - O deck não envia dados das suas contas. Ele se conecta ao jogo, à loja do Firefox (para baixar a extensão de previsões), ao GitHub (para ver se há versão nova) e ao YouTube (para ver se há vídeo novo). As lives só abrem quando você clica.
-- O botão **Criar conta nova** usa o link de indicação do KindTV. Quem cria conta por ele apoia o canal, sem custo.
+- Quem **cria uma conta nova** pelo deck entra com a indicação do KindTV: o canal ganha uma comissão do jogo, sem custo para a pessoa. O deck avisa na tela. Login de conta que já existe não muda em nada.
 
 ## Regras do jogo
 

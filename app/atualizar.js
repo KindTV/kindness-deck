@@ -1,5 +1,5 @@
-// Atualizacao do deck, sempre a pedido da pessoa. As versoes saem do GitHub do projeto; o arquivo so e trocado
-// se o sha256 conferir com o que o GitHub publica. O deck antigo so e apagado depois que o novo abre.
+// Atualizacao do deck, sempre a pedido da pessoa. As versoes saem do GitHub do projeto; o arquivo so e aceito
+// se o sha256 conferir com o que o GitHub publica.
 const fs = require('fs'); const path = require('path'); const crypto = require('crypto');
 const REPO = 'KindTV/kindness-deck'; // "usuario/projeto" no GitHub. Vazio: nao procura na internet.
 const LIMITE = 400 * 1024 * 1024;
@@ -36,9 +36,9 @@ async function procurar(buscar, atual) {
   if (!r.ok) throw new Error(`o GitHub respondeu ${r.status}`);
   return lerVersao(await r.json(), atual);
 }
-/** Baixa ao lado do programa e confere antes de aceitar. */
-async function baixar(buscar, nova, exe, aoAndar = () => {}) {
-  const destino = `${exe}.baixando`, r = await buscar(nova.url);
+/** Baixa na pasta de dados e confere antes de aceitar. */
+async function baixar(buscar, nova, final, aoAndar = () => {}) {
+  const destino = `${final}.parte`; fs.mkdirSync(path.dirname(final), { recursive: true }); const r = await buscar(nova.url);
   if (!r.ok || !r.body) throw new Error(`o download respondeu ${r.status}`);
   const conta = crypto.createHash('sha256'), f = await fs.promises.open(destino, 'w'); let n = 0, comeco = null;
   try {
@@ -46,15 +46,30 @@ async function baixar(buscar, nova, exe, aoAndar = () => {}) {
     await f.close();
     if (n !== nova.tamanho || conta.digest('hex') !== nova.sha || comeco !== 'MZ') throw new Error('o arquivo baixado não confere com o publicado');
   } catch (e) { await f.close().catch(() => {}); fs.rmSync(destino, { force: true }); throw e; }
-  return destino;
+  fs.rmSync(final, { force: true }); fs.renameSync(destino, final); return final;
 }
-/** Troca o programa. O Windows deixa renomear um exe aberto, mas nao sobrescrever. Se falhar, desfaz. */
-function trocarArquivo(exe) {
-  const velho = `${exe}.antigo`, novo = `${exe}.baixando`;
-  fs.rmSync(velho, { force: true });
-  fs.renameSync(exe, velho);
-  try { fs.renameSync(novo, exe); } catch (e) { fs.renameSync(velho, exe); throw e; }
+// O Windows segura o arquivo do programa enquanto ele esta aberto: nao da para renomear nem sobrescrever.
+// Entao o novo e baixado na pasta de dados, o deck fecha e abre por la, e o novo se copia por cima do antigo,
+// que a essa altura ja fechou. Na proxima vez a pessoa abre pelo arquivo de sempre, ja atualizado.
+const pastaNova = (dados) => path.join(dados, 'atualizacao');
+const arquivoNovo = (dados, versao) => path.join(pastaNova(dados), `Kindness-Deck-${String(versao).replace(/[^\w.-]/g, '')}.exe`);
+const recado = (dados) => path.join(pastaNova(dados), 'troca.json');
+/** Anota para o novo qual arquivo ele deve substituir. */
+const combinar = (dados, alvo) => fs.writeFileSync(recado(dados), JSON.stringify({ alvo }));
+/** Estou rodando da pasta de atualizacao? Devolve o arquivo que a pessoa usa; senao, null. */
+function alvoDaTroca(dados, rodando) {
+  if (!rodando || path.resolve(path.dirname(rodando)).toLowerCase() !== path.resolve(pastaNova(dados)).toLowerCase()) return null;
+  try { const { alvo } = JSON.parse(fs.readFileSync(recado(dados), 'utf8')); return typeof alvo === 'string' && path.isAbsolute(alvo) && /\.exe$/i.test(alvo) && path.resolve(alvo).toLowerCase() !== path.resolve(rodando).toLowerCase() ? alvo : null; } catch { return null; }
 }
-const limpar = (exe) => { for (const s of ['.antigo', '.baixando']) try { fs.rmSync(`${exe}${s}`, { force: true }); } catch { /* o antigo ainda esta fechando: fica para a proxima */ } };
+/** Copia ao lado e so entao troca: o arquivo da pessoa nunca fica pela metade. Insiste, porque o antigo demora a fechar e o OneDrive pode estar lendo. */
+async function instalar(rodando, alvo, { vezes = 90, pausa = 2000 } = {}) {
+  const meio = `${alvo}.baixando`; let erro;
+  for (let i = 0; i < vezes; i++) {
+    try { await fs.promises.copyFile(rodando, meio); await fs.promises.rename(meio, alvo); return; }
+    catch (e) { erro = e; if (e.code === 'ENOENT' && !fs.existsSync(path.dirname(alvo))) break; await new Promise((r) => setTimeout(r, pausa)); }
+  }
+  fs.rmSync(meio, { force: true }); throw erro;
+}
+const limpar = (exe, dados) => { for (const a of [`${exe}.antigo`, `${exe}.baixando`, pastaNova(dados)]) try { fs.rmSync(a, { force: true, recursive: true }); } catch { /* ainda em uso: fica para a proxima */ } };
 const marca = (exe) => { try { const s = fs.statSync(exe); return `${s.size}|${Math.round(s.mtimeMs)}`; } catch { return null; } };
-module.exports = { REPO, maisNova, lerVersao, procurar, baixar, trocarArquivo, limpar, marca };
+module.exports = { REPO, maisNova, lerVersao, procurar, baixar, arquivoNovo, combinar, alvoDaTroca, instalar, limpar, marca };

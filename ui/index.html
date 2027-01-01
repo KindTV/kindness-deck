@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="pt-BR">
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; font-src 'self'">
 <title>Kindness Deck</title>
 <link rel="stylesheet" href="deck.css">
 <link rel="stylesheet" href="tipos.css">
@@ -10,6 +10,7 @@
   <nav id="abas" aria-label="Contas"></nav>
   <button id="b-nova" class="ico" type="button" aria-label="Nova conta"></button>
   <span class="mola"></span>
+  <button id="b-volta" type="button" hidden></button>
   <button id="b-shiny" type="button" hidden></button>
   <button id="b-trava" class="cmd" type="button" title="Trancar a tela com PIN (Ctrl+L). A caça continua."></button>
   <button id="b-eco" class="cmd" type="button" title="Esconde os jogos e mostra só o básico. A caça continua."></button>
@@ -25,8 +26,15 @@
 <footer id="rodape"></footer>
 <main id="pin" hidden></main>
 <main id="atualizar" aria-label="Atualização do deck" hidden></main>
+<main id="volta" aria-label="Enquanto você estava fora" hidden></main>
+<main id="cartao" aria-label="Cartão para postar" hidden></main>
 <main id="guia" aria-label="Como usar o deck" hidden></main>
 <main id="tranca" aria-label="Deck trancado" hidden><output id="tranca-pin" aria-live="polite"></output></main>
 <script src="comum.js"></script>
+<script src="../cerebro/mercado.js"></script>
+<script src="../cerebro/bestiario.js"></script>
+<script src="bestiario.js"></script>
+<script src="mercado.js"></script>
+<script src="cartao.js"></script>
 <script src="deck.js"></script>
 </html>

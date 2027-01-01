@@ -40,10 +40,54 @@
   let catalogo = null;
   function dex(eu) {
     if (!eu?.pokedex || typeof eu.pokedex !== 'object') return null;
-    return Object.entries(eu.pokedex).filter(([, d]) => num(d?.sv) > 0 || num(d?.sc) > 0).map(([id, d]) => ({ id, sv: num(d.sv), sc: num(d.sc), nome: String(catalogo?.get?.(Number(id))?.name ?? catalogo?.get?.(Number(id))?.nome ?? '') }));
+    return Object.entries(eu.pokedex).filter(([, d]) => num(d?.sv) > 0 || num(d?.sc) > 0).map(([id, d]) => ({ id, sv: num(d.sv), sc: num(d.sc), tipos: tiposDe(catalogo?.get?.(Number(id))), nome: String(catalogo?.get?.(Number(id))?.name ?? catalogo?.get?.(Number(id))?.nome ?? '') }));
   }
   /** Total de shinies vistos e capturados na conta toda, somando a Pokedex. */
-  const totalShiny = (eu) => (eu?.pokedex && typeof eu.pokedex === 'object' ? Object.values(eu.pokedex).reduce((t, d) => ({ v: t.v + num(d?.sv), c: t.c + num(d?.sc) }), { v: 0, c: 0 }) : null);
+  const totalShiny = (eu) => (eu?.pokedex && typeof eu.pokedex === 'object' ? Object.values(eu.pokedex).reduce((t, d) => ({ v: t.v + num(d?.sv), c: t.c + num(d?.sc), k: t.k + num(d?.c) }), { v: 0, c: 0, k: 0 }) : null);
+  // A nota de uma captura, pela regua do proprio jogo (os modulos publicos que a pagina ja usa).
+  // O Bestiario: a lista de especies e os degraus saem do modulo do jogo; os abates, da Pokedex da conta.
+  let hunts = null, best = null, listaBest = null, deHunts = null, buscandoBest = false;
+  const abatesDe = (eu, e) => num(eu.pokedex?.[e.chave]?.k) + (e.pokeId !== e.chave ? num(eu.pokedex?.[e.pokeId]?.k) : 0);
+  const nomeDe = (id) => String(catalogo?.get?.(Number(id))?.name ?? catalogo?.get?.(Number(id))?.nome ?? '');
+  async function prepararBestiario() {
+    if (best === null && !buscandoBest && hunts) { buscandoBest = true; try { best = await import('/shared/bestiario.mjs'); } catch { best = false; } buscandoBest = false; }
+    if (best && hunts && deHunts !== hunts) { deHunts = hunts; try { const l = [...(hunts.values?.() ?? hunts)]; listaBest = best.especiesDoBestiario(l, (id) => catalogo?.get?.(Number(id))); } catch { listaBest = null; } }
+  }
+  /** As especies da hunt de agora, com os abates; `parte` e quanto do que aparece la e dela. */
+  function bestiarioAqui(eu) {
+    if (!listaBest?.length || !eu?.huntSlug) return null;
+    const h = [...(hunts.values?.() ?? hunts)].find((x) => x?.slug === eu.huntSlug), es = h?.especies ?? [], total = es.reduce((s, e) => s + (num(e.pontos) || 1), 0) || 1;
+    return { fora: h?.area === 'outland', especies: es.map((x) => { const e = listaBest.find((y) => y.pokeId === Number(x.pokeId)); return e && { id: e.pokeId, nome: nomeDe(e.pokeId), k: abatesDe(eu, e), tipos: e.tipos, parte: (num(x.pontos) || 1) / total }; }).filter(Boolean).sort((a, b) => b.parte - a.parte).slice(0, 6) };
+  }
+  let bestEm = 0;
+  /** A lista inteira e grande: vai a cada 30 s. */
+  function bestiarioTodo(eu) {
+    if (!listaBest?.length || !eu?.pokedex || Date.now() - bestEm < 30000) return null;
+    bestEm = Date.now();
+    return { nick: String(eu.nick), degraus: (best.BESTIARIO_DEGRAUS ?? []).map((d) => ({ abates: d.abates, bp: d.bp })), lista: listaBest.map((e) => ({ id: e.pokeId, nome: nomeDe(e.pokeId), k: abatesDe(eu, e), tipos: e.tipos, nivel: num(e.nivel) })) };
+  }
+  let regua = null, preparando = false;
+  async function prepararRegua() {
+    if (regua !== null || preparando || !catalogo?.size) return;
+    preparando = true;
+    try {
+      const [N, L] = await Promise.all([import('/shared/nota-pokemon.mjs'), import('/shared/linhagem-nota.mjs')]);
+      const m = new Map([...catalogo].map(([k, v]) => [Number(k), { ...v }])); // copia: nada muda no que o jogo usa
+      if (![...m.values()].some((e) => e.notaAncestrais)) L.anotarLinhagemDaNota([...m.values()], (id) => m.get(Number(id)));
+      regua = { N, m, nomes: new Map([...m.values()].map((e) => [e.name, e])) };
+    } catch { regua = false; }
+    preparando = false;
+  }
+  /** Nota, faixa, potencia, qualidade e tipos dos shinies do historico de capturas. */
+  function fichas(nick) {
+    if (!regua) return [];
+    let caps = []; try { caps = JSON.parse(localStorage.getItem(`capturas-hist:${String(nick).toLowerCase()}`) ?? '[]'); } catch { }
+    return (Array.isArray(caps) ? caps : []).filter((c) => c?.shiny && num(c.em) > 0).slice(0, 40).map((c) => {
+      const e = regua.m.get(Number(c.speciesId)) ?? regua.nomes.get(c.nome);
+      let nota = null; try { if (e && num(e.baseHp) > 0 && c.ivs) nota = regua.N.notaDePokemon(c, e); } catch { }
+      return { em: num(c.em), nome: String(c.nome ?? ''), nota, faixa: nota == null ? '' : String(regua.N.faixaDaNota(nota)), pot: num(c.potencia), q: num(c.quality), pk: num(e?.pokeId ?? c.speciesId), look: num(c.lookShiny), tipos: tiposDe(e) };
+    });
+  }
   /** Os tipos do que se esta cacando, do mais comum na hunt para o menos. */
   function tiposDaHunt(l, especies) {
     const soma = {};
@@ -60,7 +104,8 @@
     for (const k of ['xp', 'captura', 'shiny']) bonus[k] = num(x.bonus?.[k]);
     return { vinculado: !!x.vinculado, pct: num(x.pct), bonus,
       canais: (Array.isArray(x.oficiais) ? x.oficiais : []).filter((o) => o?.aoVivo && o?.ativo && o[campo]).slice(0, 30)
-        .map((o) => ({ canal: String(o[campo]), nome: String(o.nome ?? o[campo]), gente: num(o.espectadores) })) };
+        .map((o) => ({ canal: String(o[campo]), nome: String(o.nome ?? o[campo]), gente: num(o.espectadores) })),
+      fora: (Array.isArray(x.oficiais) ? x.oficiais : []).filter((o) => o && !(o.aoVivo && o.ativo) && o[campo]).slice(0, 60).map((o) => ({ canal: String(o[campo]), nome: String(o.nome ?? o[campo]) })) };
   }
 
   function estado(eu) {
@@ -79,7 +124,7 @@
   async function prever(P, eu, pk) {
     const jogo = await P.carregarJogo();
     const ctx = P.calculo.contexto(jogo, pk);
-    catalogo = ctx?.especies ?? catalogo;
+    catalogo = ctx?.especies ?? catalogo; hunts = ctx?.huntsDoJogo ?? ctx?.hunts ?? hunts;
     const r = P.engine.analisar(pk, ctx, { ...P.calculo.opcoes(), ordem: 'xp', soLiberadas: true });
     const todas = (r?.linhas ?? []).filter((l) => l?.slug);
     const boas = todas.filter((l) => l.liberada !== false && !l.inviavel);
@@ -89,6 +134,8 @@
     const aqui = todas.find((l) => l.slug === eu.huntSlug);
     return {
       pokemon: String(pk?.nome ?? ''), tipos: meus,
+      // O inicial libera o Ao2 (cada golpe acerta 2) com 150 mil abates dele. Com AoE, de TM, ja mata em area.
+      inicial: pk?.starter && pk.abatesInicial != null ? { abates: num(pk.abatesInicial), aoe: !!(pk.tmAoe ?? pk.tm_aoe) } : null,
       hunts: boas.filter((l) => area(l) !== 'outland').sort((a, b) => xpDe(b) - xpDe(a)).slice(0, 12).map(curta),
       outland: outs[0] ? { ...curta(outs[0].l), iguais: outs.slice(1, 3).filter((o) => o.perigo < 2).map((o) => String(o.l.nome ?? o.l.slug)) } : null,
       aqui: aqui ? { ...curta(aqui), outland: area(aqui) === 'outland', tipos: tiposDaHunt(aqui, ctx?.especies) } : null,
@@ -108,9 +155,12 @@
       }
     }
     let est = null;
-    let sv = null, tot = null;
+    let sv = null, tot = null, fs = [];
+    prepararRegua(); prepararBestiario();
+    let bAqui = null, bTodo = null; try { if (eu) { bAqui = bestiarioAqui(eu); bTodo = bestiarioTodo(eu); } } catch { }
+    try { if (eu?.nick) fs = fichas(eu.nick); } catch { }
     try { est = estado(eu); sv = dex(eu); tot = totalShiny(eu); } catch { }
-    window.postMessage({ tipo: 'cerebro:ponte', tem: !!P, estado: est, previa: est ? previa : null, erro, dex: sv, shinyTotal: tot }, location.origin);
+    window.postMessage({ tipo: 'cerebro:ponte', tem: !!P, estado: est, previa: est ? previa : null, erro, dex: sv, shinyTotal: tot, fichas: fs, bestiario: bAqui, bestiarioTodo: bTodo }, location.origin);
   }
   let relogio = 0;
   const marcar = (ms) => { clearInterval(relogio); relogio = setInterval(ciclo, ms); };

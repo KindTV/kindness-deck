@@ -1,7 +1,7 @@
 // Partes sem Electron: layout, configuracao e a leitura da extensao /hunt. Testadas em test/.
 const T = require('./trava');
-const { valida: cenaValida, ecoValido } = require('./fundo');
-const canal = require('./canal');
+const { valida: cenaValida, ecoValido, TIPOS } = require('./fundo');
+const canal = require('./canal'); const M = require('../cerebro/mercado.js');
 const MAX = 4;
 const AVATARES = ['bicho-eletrico', 'bicho-fogo', 'bicho-dragao', 'bicho-psiquico', 'bicho-normal', 'bicho-veneno', 'treinador'];
 const ANTIGOS = { pikachu: 'bicho-eletrico', charmander: 'bicho-fogo', dratini: 'bicho-dragao', mew: 'bicho-psiquico', snorlax: 'bicho-normal', rattata: 'bicho-veneno' }; // nomes ate a 0.8
@@ -22,6 +22,7 @@ function layout(modo, ids, foco, area) {
 }
 
 const BONUS = ['xp', 'captura', 'shiny'];
+const GUIAS = ['hunt', 'shiny', 'lives', 'diario', 'bestiario', 'precos']; // as abas do painel lateral
 const ITENS = ['token', 'chave', 'shiny', 'bike', 'osso'];
 function sanearMercado(m) {
   const r = {};
@@ -49,11 +50,16 @@ function situacaoDoBonus(lives, tipo, site, agora) {
   const ate = Math.max(0, ...sites.filter(([, x]) => x.vinculado).map(([, x]) => Number(x.bonus?.[tipo]) || 0));
   return { como: ate <= agora ? 'sem' : ate - agora <= 600000 ? 'acabando' : 'valendo', ate };
 }
-const umShiny = (x) => ({ tipo: x.tipo === 'capturado' ? 'capturado' : 'apareceu', nome: String(x.nome ?? '').slice(0, 40), lugar: String(x.lugar ?? '').slice(0, 40), nivel: Number(x.nivel) || 0, q: Number(x.q) || 0 });
+const FAIXAS = ['extremamente-fraco', 'fraco', 'mediano', 'razoavel', 'bom', 'forte', 'poderoso', 'mitico', 'legendario', 'divino']; // as do jogo
+const numId = (v) => (Number.isInteger(Number(v)) && Number(v) > 0 && Number(v) < 1e6 ? Number(v) : 0); // id da especie ou do desenho
+const fichaDe = (x) => ({ nota: Number(x.nota) > 0 && Number(x.nota) <= 10 ? Number(x.nota) : null, faixa: FAIXAS.includes(x.faixa) ? x.faixa : '', pot: Math.min(5, Math.max(0, Math.round(Number(x.pot) || 0))), tipos: (Array.isArray(x.tipos) ? x.tipos : []).filter((t) => TIPOS.includes(t)).slice(0, 2), pk: numId(x.pk), look: numId(x.look) });
+const umShiny = (x) => ({ ...fichaDe(x), tipo: x.tipo === 'capturado' ? 'capturado' : 'apareceu', nome: String(x.nome ?? '').slice(0, 40), lugar: String(x.lugar ?? '').slice(0, 40), nivel: Number(x.nivel) || 0, q: Number(x.q) || 0, cena: x.cena ? cenaValida(x.cena) : '' });
 /** Anota um shiny. O que apareceu ha ate 2 min e foi pego vira uma linha so. Devolve a linha quando ha o que avisar. */
 function anotarShiny(lista, id, x, agora) {
   const ult = lista.findLast((s) => s.id === id), perto = ult && ult.tipo === 'apareceu' && agora - ult.em < 120000;
-  if (x?.tipo === 'nome') { if (perto && !ult.nome) ult.nome = String(x.nome ?? '').slice(0, 40); return null; }
+  if (x?.tipo === 'nome') { if (perto && !ult.nome) { ult.nome = String(x.nome ?? '').slice(0, 40); Object.assign(ult, { tipos: fichaDe(x).tipos, pk: fichaDe(x).pk }); } return null; }
+  // A nota chega uns segundos depois da captura, na mesma linha.
+  if (x?.tipo === 'ficha') { const s = lista.findLast((y) => y.id === id && y.tipo === 'capturado' && y.nome === x.nome && Math.abs(y.em - Number(x.em)) < 180000); if (s) Object.assign(s, fichaDe(x), { q: Number(x.q) || s.q }); return null; }
   if (!['apareceu', 'capturado'].includes(x?.tipo)) return null;
   const s = { ...umShiny(x), em: agora, id, novo: true };
   if (x.tipo === 'capturado' && perto) return Object.assign(ult, s);
@@ -83,15 +89,15 @@ function sanear(bruto) {
   const vistos = new Set();
   const contas = (Array.isArray(c.contas) ? c.contas : [])
     .filter((a) => /^c\d{1,4}$/.test(a?.id) && !vistos.has(a.id) && vistos.add(a.id)).slice(0, MAX)
-    .map((a) => ({ id: a.id, nome: String(a.nome ?? a.id).slice(0, 30), mudo: !!a.mudo, bonus: BONUS.includes(a.bonus) ? a.bonus : 'xp', cena: cenaValida(a.cena), ultraAntes: ['0', '1', null].includes(a.ultraAntes) ? a.ultraAntes : undefined, desligada: !!a.desligada, zoom: Math.min(1.5, Math.max(0.5, Number(a.zoom) || Number(c.zoom) || 1)), icone: AVATARES.includes(ANTIGOS[a.icone] ?? a.icone) ? ANTIGOS[a.icone] ?? a.icone : AVATARES[(Number(a.id.slice(1)) - 1) % 4] }));
+    .map((a) => ({ id: a.id, nome: String(a.nome ?? a.id).slice(0, 30), mudo: !!a.mudo, bonus: BONUS.includes(a.bonus) ? a.bonus : 'xp', cena: cenaValida(a.cena), ultraAntes: ['0', '1', null].includes(a.ultraAntes) ? a.ultraAntes : undefined, desligada: !!a.desligada, indicada: !!a.indicada, zoom: Math.min(1.5, Math.max(0.5, Number(a.zoom) || Number(c.zoom) || 1)), icone: AVATARES.includes(ANTIGOS[a.icone] ?? a.icone) ? ANTIGOS[a.icone] ?? a.icone : AVATARES[(Number(a.id.slice(1)) - 1) % 4] }));
   if (!contas.length) contas.push(nova(1));
   const maior = Math.max(...contas.map((a) => Number(a.id.slice(1))));
   return {
     contas, prox: Math.max(maior + 1, Number(c.prox) || 0),
     layout: ['foco', 'grade', 'colunas'].includes(c.layout) ? c.layout : 'foco',
     foco: contas.some((a) => a.id === c.foco) ? c.foco : contas[0].id,
-    central: c.central !== false, avisos: c.avisos !== false,
-    hunt: c.hunt !== false, liveMuda: !!c.liveMuda, inicio: !!c.inicio, tranca: T.sanear(c.tranca), placar: sanearPlacar(c.placar, contas), pontos: sanearPontos(c.pontos, contas), mercado: sanearMercado(c.mercado), shinies: (Array.isArray(c.shinies) ? c.shinies : []).filter((x) => Number(x?.em) > 0 && contas.some((a) => a.id === x.id)).slice(-50).map((x) => ({ ...umShiny(x), em: Number(x.em), id: x.id, novo: !!x.novo })), guia: c.guia === true || (c.guia === undefined && Array.isArray(c.contas) && c.contas.length > 0), canalVisto: canal.idValido(c.canalVisto), economia: !!c.economia, ecoFundo: ecoValido(c.ecoFundo), ecoAntes: Number(c.ecoAntes) > 0 ? Number(c.ecoAntes) : null, ecoJanela: c.ecoJanela && typeof c.ecoJanela === 'object' ? c.ecoJanela : null, liveFixa: !!c.liveFixa, liveJanela: c.liveJanela && typeof c.liveJanela === 'object' ? c.liveJanela : null, janela: c.janela && typeof c.janela === 'object' ? c.janela : null,
+    central: c.central !== false, guiaLado: GUIAS.includes(c.guiaLado) ? c.guiaLado : 'hunt', avisos: c.avisos !== false,
+    hunt: c.hunt !== false, liveMuda: !!c.liveMuda, inicio: !!c.inicio, tranca: T.sanear(c.tranca), placar: sanearPlacar(c.placar, contas), pontos: sanearPontos(c.pontos, contas), mercado: sanearMercado(c.mercado), feira: M.sanear(c.feira), shinies: (Array.isArray(c.shinies) ? c.shinies : []).filter((x) => Number(x?.em) > 0 && contas.some((a) => a.id === x.id)).slice(-50).map((x) => ({ ...umShiny(x), em: Number(x.em), id: x.id, novo: !!x.novo })), guia: c.guia === true || (c.guia === undefined && Array.isArray(c.contas) && c.contas.length > 0), canalVisto: canal.idValido(c.canalVisto), versao: /^[\w.-]{1,30}$/.test(c.versao ?? '') ? c.versao : null, usado: Array.isArray(c.contas) && c.contas.length > 0, economia: !!c.economia, ecoFundo: ecoValido(c.ecoFundo), ecoAntes: Number(c.ecoAntes) > 0 ? Number(c.ecoAntes) : null, ecoJanela: c.ecoJanela && typeof c.ecoJanela === 'object' ? c.ecoJanela : null, liveFixa: !!c.liveFixa, liveJanela: c.liveJanela && typeof c.liveJanela === 'object' ? c.liveJanela : null, janela: c.janela && typeof c.janela === 'object' ? c.janela : null,
   };
 }
 
@@ -159,4 +165,4 @@ function avisosDeBonus(lives, ja, agora) {
   return saida;
 }
 
-module.exports = { marcarPlacar, placarShiny, BONUS, situacaoDoBonus, somarMercado, anotarShiny, textoShiny, janelaDaLive, situacaoDaLive, urlLive, deLive, avisosDeBonus, MAX, AVATARES, layout, sanear, nova, lerHunt, doJogo, deLogin };
+module.exports = { GUIAS, marcarPlacar, placarShiny, BONUS, situacaoDoBonus, somarMercado, anotarShiny, textoShiny, janelaDaLive, situacaoDaLive, urlLive, deLive, avisosDeBonus, MAX, AVATARES, layout, sanear, nova, lerHunt, doJogo, deLogin };

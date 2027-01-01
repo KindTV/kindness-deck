@@ -99,6 +99,49 @@
     return { ...r, acao: 'DROPAR', alvo: atual, horasAlvo: 0, ganho };
   }
 
+  // O que a pessoa quer da conta. So o prazo nao basta: refeito todo dia, um prazo fixo nunca chega ao fim e pode
+  // mandar dropar para sempre, com o nivel quase parado.
+  const PERFIS = { curto: { dias: 7 }, medio: { dias: 30 }, longo: { dias: 180 } };
+  const EVENTO_BOM = 1.5;
+  const META = 5000; // nivel em que o plano longo comeca a dropar; cada conta pode mudar o seu
+
+  const NIVEL_OUT = 1000; // antes dele o time costuma matar devagar na Outland; cada conta pode mudar o seu
+  const ABATES_AO2 = 150000; // shared/habilidades-inicial.mjs
+
+  /**
+   * A conta ainda mata devagar na Outland? O calculo de Gemas nao ve isso: ele compara os multiplicadores como se o
+   * ritmo de abates nunca fosse melhorar. 'novato': nivel baixo. 'ao2': quem caca e o inicial, ainda sem o Ao2.
+   */
+  const aindaLento = (nivel, nivelOut, inicial) => (nivel < nivelOut ? 'novato' : inicial && !inicial.aoe && inicial.abates < ABATES_AO2 ? 'ao2' : null);
+
+  /**
+   * A decisao pelo perfil. Com evento de XP na tela, todos mandam upar: na Outland o treinador quase nao sobe.
+   * Sem ele: curto, o que paga em 7 dias; medio, em 30; `meu`, no prazo digitado; longo, crescer ate o
+   * nivel `meta` e so entao dropar (antes dele, so quando o evento e de farm).
+   */
+  function planejar({ perfil = 'medio', dias = 30, meta = META, nivelOut = NIVEL_OUT, inicial = null, ...x }) {
+    const d = decidir({ ...x, dias: PERFIS[perfil]?.dias ?? dias }), ev = x.evento ?? SEM_EVENTO;
+    const vivo = ev.horas > (x.fazendo === 'hunt' ? 0 : 0.5), nivelEm = (h, xpH) => nivelDoXp(x.xp + h * xpH);
+    const lento = aindaLento(x.nivel, nivelOut, inicial), ate = perfil === 'longo' ? Math.max(meta, nivelOut) : nivelOut;
+    const ateNivel = (nv) => ({ acao: 'UPAR', alvo: { ...(degrauDoNivel(nv) ?? ESCADA[0]), nivel: nv }, horasAlvo: x.xpHuntH > 0 ? horasPara(xpTotal(nv) - x.xp, x.xpHuntH, 0, ev) : null });
+    const falta = lento === 'ao2' ? { faltaAbates: ABATES_AO2 - inicial.abates } : {};
+    if (d.acao === 'MEDIR' && lento) return x.xpHuntH > 0 ? { ...d, ...(lento === 'novato' ? ateNivel(ate) : { acao: 'UPAR', alvo: d.prox ?? d.atual, horasAlvo: d.horasProx }), ...falta, motivo: lento, perfil } : { ...d, falta: ['a melhor hunt de XP'], perfil };
+    if (!d.atual) return lento === 'novato' ? { ...d, ...ateNivel(ate), motivo: lento, perfil } : { ...d, perfil };
+    if (d.acao === 'MEDIR') return { ...d, perfil };
+    const r = { ...d, perfil, nivel30: {
+      hunt: nivelEm(720 + Math.min(720, ev.horas) * (ev.mult - 1), x.xpHuntH), outland: nivelEm(720 + Math.min(720, ev.horas) * (ev.mult - 1), x.xpOutH) } };
+    if (!d.prox) return r;
+    // No longo, o alvo e sempre a meta, e nao o proximo degrau.
+    const chegou = x.nivel >= meta, aMeta = perfil === 'longo' && !chegou && ateNivel(meta);
+    const subir = (motivo) => (aMeta ? { ...r, ...aMeta, motivo } : d.acao === 'UPAR' ? { ...r, motivo } : { ...r, acao: 'UPAR', alvo: d.prox, horasAlvo: d.horasProx, motivo });
+    if (vivo && ev.mult >= EVENTO_BOM && ev.mult >= ev.farm) return { ...subir('evento'), horasEvento: ev.horas, nivelEvento: nivelEm(ev.horas * ev.mult, x.xpHuntH) };
+    if (lento === 'novato') return { ...r, ...ateNivel(ate), motivo: lento };
+    if (lento) return { ...subir(lento), ...falta };
+    if (perfil === 'longo' && chegou) return { ...r, acao: 'DROPAR', alvo: d.atual, horasAlvo: 0, motivo: 'meta' };
+    if (perfil === 'longo') return vivo && ev.farm >= EVENTO_BOM && ev.mult < EVENTO_BOM ? { ...r, acao: 'DROPAR', alvo: d.atual, horasAlvo: 0, motivo: 'farm', horasEvento: ev.horas } : subir('crescer');
+    return r;
+  }
+
   /** Le a faixa de evento: "EVENTO! +250% XP · +40% farm" e "⏱ 29:20:04" (ou "mm:ss"). */
   function lerEvento(texto, tempo) {
     const p = String(tempo ?? '').match(/\d+/g)?.map(Number) ?? [];
@@ -163,7 +206,7 @@
     return { lista, aqui, melhor: aqui && ganho <= margem ? aqui : lista[0], ganho };
   }
 
-  const api = { escolherHunt, ESCADA, CHANCE, PRECOS, COMISSAO, USD_GEMA, xpTotal, degrauDoNivel, gemasPorAbate, gemasDropando, horasPara, lerEvento, nivelDoXp, SEM_EVENTO, decidir, lugar, Medidor };
+  const api = { escolherHunt, ESCADA, CHANCE, PRECOS, COMISSAO, USD_GEMA, xpTotal, degrauDoNivel, gemasPorAbate, gemasDropando, horasPara, lerEvento, nivelDoXp, SEM_EVENTO, PERFIS, META, NIVEL_OUT, ABATES_AO2, planejar, decidir, lugar, Medidor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else raiz.CerebroCore = api;
 })(globalThis);
