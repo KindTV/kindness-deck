@@ -1,0 +1,46 @@
+{
+  "name": "kindness-deck",
+  "productName": "Kindness Deck",
+  "version": "1.0.0-beta.3",
+  "description": "Deck gratuito para PokeIdle, feito pelo KindTV",
+  "main": "app/main.js",
+  "author": "KindTV",
+  "private": true,
+  "scripts": {
+    "start": "node montar.js && electron .",
+    "test": "node --test test/*.test.cjs",
+    "win": "node montar.js && electron-builder --win --x64"
+  },
+  "dependencies": {
+    "fflate": "0.8.4"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "io.cerebro.deck",
+    "electronLanguages": [
+      "pt-BR",
+      "en-US"
+    ],
+    "files": [
+      "app/**",
+      "ui/**",
+      "build/icon.png"
+    ],
+    "directories": {
+      "output": "saida"
+    },
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "Kindness-Deck.exe",
+      "unpackDirName": "kindness-deck-100b3"
+    }
+  }
+}
