@@ -10,6 +10,7 @@ Deck gratuito para jogar PokeIdle com até 4 contas numa janela só. Feito pelo 
 
 ## O que ele faz
 
+- **Liga junto com o PC:** ao ligar ou reiniciar o PC ele liga junto pra vc não perder XP (Opcional).
 - **UPAR ou DROPAR:** calcula por conta o que rende mais agora e em qual hunt.
 - **Alerta de shiny:** avisa na tela e no Windows, e conta quantos apareceram e quantos você pegou.
 - **Modo economia:** esconde os jogos e gasta menos memória enquanto as contas caçam.
